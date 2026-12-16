@@ -1,14 +1,16 @@
 # Entry Plus
 
 One Windows program (a single `.exe`, nothing to install) that installs, updates and manages
-[EntryNav2 (EntryEvo) Android Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) by **Jiraiya43** on
-BMW / MINI **EntryNav2** head units, over the ENET cable. Same look as NBT Companion and MGU Plus.
+[EntryNav2 (EntryEvo) Android Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) by **Jiraiya43** and the
+**wired CarPlay** of the EntryEvo ([deathwalker80/entry-carplay](https://github.com/deathwalker80/entry-carplay)) on
+BMW / MINI **EntryNav2** head units, over the ENET cable: Android Auto, CarPlay or both, with one button. Same look as
+NBT Companion and MGU Plus.
 
-**Status: 1.0.3, not tested in a car yet.** Builds up to 1.0.2 were used on a bench EntryEvo (software
+**Status: 1.0.4, not tested in a car yet; CarPlay in 1.0.4 only on the simulated unit.** Builds up to 1.0.2 were used on a bench EntryEvo (software
 `202402191339`, 800x480, no Wi-Fi): the connection, the Android Auto installation and the reboot from page 7 were run
 there. Every head-unit step was run against a simulated EntryNav2 (OpenSSH in a
 chroot with BusyBox, Jiraiya43's real release archives; the ARM loader, `aa-supervisor --compat`, `mount` and `reboot`
-simulated): 70 checks passed. The SSH page was run against a simulated HSFZ server answering like the bench capture (acks,
+simulated): 87 checks passed (1.0.4, with CarPlay's real 0.0.17 archive and Android Auto 1.0.0). The SSH page was run against a simulated HSFZ server answering like the bench capture (acks,
 responsePending, negative answers): 18 checks passed.
 
 **SSH is closed on EntryNav2 from the factory.** Pages 1-6 need a unit with port 22 already open; Entry Plus does not
@@ -24,10 +26,12 @@ programs do not run on them.
 |---|---|
 | 1 Connection | Reads the VIN from the car (HSFZ announcement, UDP 6811), finds SSH on `169.254.1.0` (editable), logs in as `root` (EntryNav2 default password pre-filled and editable; never saved nor written to the logs) and reads the state of the unit: `/etc/version`, Linux, free space, `/` read-only, Wi-Fi interface, installed Android Auto version (read from `entry-aad` itself), running processes, iDrive app loaded by `HmiMain3D`, active preferences, guard. Read only. **Automatic connection** when the cable is plugged in. |
 | 2 Install / update | Releases **and pre-releases** of Jiraiya43/EntryNav2-Android-Auto with their notes. Install exactly as its `docs/INSTALLATION.md`: archive checked on the PC (GitHub SHA-256 and the published `.sha256`, one top folder, nothing outside `opt/aa` and `opt/hmi/data/ro/Plugins/EntryAad`, `MD5SUMS`, ARM 32-bit ELF programs), copied to `/tmp` (RAM, md5 checked), `md5sum -c`, the unit's own loader check, `aa-supervisor --compat` (`@info` lines are information; any `@block` line, or no answer, stops everything, except a `@block` on `alps`, `uuid` or `spp` marked `wireless only`: then the unit is USB-only and the app offers to switch USB mode on (`touch /var/local/data/AA/usb`) and runs the check again, as `docs/COMPATIBILITE.md` says; `@warn` asks). Before writing, the files on the unit are copied to the PC (2 copies per car kept, "Restore previous" puts one back through the same checks). Then `/` read-write only during the copy, `md5sum -c` read-back, reboot only if you say yes. Local `.tar` archives are accepted with the same checks. |
+| 2 CarPlay | Page 2 has two columns, Android Auto on the left and CarPlay on the right, each with its box, its list of versions, its notes and what the unit has; the blue button says what it installs (Android Auto, CarPlay or both, with the versions) and one reboot is asked at the end. CarPlay's versions are the releases and pre-releases of [deathwalker80/entry-carplay](https://github.com/deathwalker80/entry-carplay): archive checked on the PC (GitHub SHA-256 and the published `.sha256`, one top folder, only its three files besides `MD5SUMS`, `VERSION`, licence and notices, `MD5SUMS`, the receiver an ARM 32-bit ELF program). Check first, nothing written: free space, the program run from `/tmp`, the Apple authentication chip (i2c-0, 0x10). Then `/` read-write only during the copy: `/opt/entry-carplay` (program and supervisor), `entry-carplay.service` in `/etc/systemd/system` wanted by `multi-user.target`, `VERSION` next to the program, its data in `/var/local/data/EntryCarPlay` (car icon BMW or MINI, pairing, last logs); md5 read-back. CarPlay starts by itself when an iPhone is plugged in; the car icon in CarPlay goes back to iDrive, the controller held 2 s goes back to CarPlay. Jiraiya43's Android Auto leaves Apple devices alone and CarPlay takes only them: one phone at a time. **CarPlay's sound does not reach the speakers yet.** |
+| 2 Android Auto icon | Optional (on by default): the original Android Auto icon in the Media menu instead of the road. Only the two images of the row (`55001.png` 63x54 and `55002.png` 549x484 in `EntryAad_ALL_Images.zip`) are replaced, when both are there at those sizes; the zip is written as the project's `make_db.py` writes it, every other file of the release is Jiraiya43's, and `MD5SUMS` is rebuilt for the new zip. |
 | 3 Preferences | The files of `/var/local/data/AA` (`MAINTENANCE.md`): autostart, usb, entry-direct, kombi-off, kombi-single-maneuver, gps-telephone, maintenance; model and year shown to the phone (`vehicle`, other lines kept); a `usb` file with a port name is left as it is. Re-enable the iDrive app after the guard (`app.disable`, `app-guard`). |
 | 4 Diagnostics | Logs on / off and cleared; a read-only ZIP in `Documents\Entry-Plus` with state, listings, md5, `app.log`, `app.old.log`, `entry-aa-service.log`, `app-guard`, `vehicle`, `usb` and this app's complete log. |
-| 5 Reboot and removal | `sync` over SSH, then ECUReset `11 01` over diagnostics (port 6801): on the bench a plain `reboot` over SSH stopped the EntryNav2 services without restarting it, `11 01` restarts it. Removal as in `INSTALLATION.md` ("Désinstaller"), with a copy on the PC first; the `Plugins` folder is removed only if Entry Plus created it and it is empty; settings kept or removed. |
-| 6 Updates | Entry Plus updates itself from this repository's releases (GitHub SHA-256, version inside the exe). Android Auto on the unit against Jiraiya43's latest release / pre-release; never goes back to an older one from here. |
+| 5 Reboot and removal | `sync` over SSH, then ECUReset `11 01` over diagnostics (port 6801): on the bench a plain `reboot` over SSH stopped the EntryNav2 services without restarting it, `11 01` restarts it. Removal of Android Auto, CarPlay or both: Android Auto as in `INSTALLATION.md` ("Désinstaller"), with a copy on the PC first; the `Plugins` folder is removed only if Entry Plus created it and it is empty; settings kept or removed. CarPlay: its service stopped, its files and data removed (`/` writable only meanwhile), and what a killed run could leave in RAM (udev rules, the touchscreen's firewall rule). |
+| 6 Updates | Entry Plus updates itself from this repository's releases (GitHub SHA-256, version inside the exe). Android Auto on the unit against Jiraiya43's latest release / pre-release; never goes back to an older one from here. CarPlay on the unit against the latest of deathwalker80/entry-carplay ("Update CarPlay", same car icon). |
 | 7 SSH: state and closing | UDS over HSFZ (TCP 6801, tester `F4`, unit `63`; gateway found on the network first, then the head unit), only the requests seen on an EntryNav2 in a bench capture: `22 F1 90/F1 86/F1 8C/F1 01` (reading), `31 03 A0 FD` (SSH state, `01` seen with SSH open), `31 01 A0 FC` (closing SSH, no security access; the unit restarts by itself), `11 01` (reboot). **Opening SSH: coming.** On EntryNav2 opening is `31 01 A0 B0` after security access `27 15/16` with an RSA signature: Entry Plus has no key, so after closing it cannot open SSH again for now (the closing asks to type `CHIUDI`). No security access, writes nor flashing. |
 
 Android Auto is never stopped by the app: stop it from its iDrive menu (Media > Android Auto > Arrêter / Stop), so
@@ -40,10 +44,15 @@ Every operation is written to a complete log (`%LOCALAPPDATA%\Entry-Plus\logs`).
 
 Android Auto for EntryNav2: [Jiraiya43/EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto)
 (PolyForm Noncommercial 1.0.0), a port of [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) by Sq00ky.
-Entry Plus contains none of their code or binaries: it downloads the release archives from GitHub on your PC.
+Entry Plus contains none of their code or binaries: it downloads the release archives from GitHub on your PC (with the
+icon option, two images of the Media menu row are ours).
+
+Wired CarPlay: [deathwalker80/entry-carplay](https://github.com/deathwalker80/entry-carplay) (`entry_carplay`,
+© 2026 DeathWalkeR, GPL-3.0-only, a port of `nbt_carplay` by Valentin Radu to the EntryEvo): Entry Plus downloads its
+release archives from GitHub on your PC, like Android Auto's.
 
 ## Licence and disclaimer
 
 © 2026 DeathWalkeR, [PolyForm Noncommercial License 1.0.0](LICENSE.md). Experimental software that writes to your
 car's head unit, provided as is, without any warranty: car parked, ignition on, never during a drive. BMW, MINI and
-iDrive are trademarks of BMW AG; Android Auto is a trademark of Google LLC. Not affiliated with any of them.
+iDrive are trademarks of BMW AG; Android Auto is a trademark of Google LLC; CarPlay and iPhone are trademarks of Apple Inc. Not affiliated with any of them.

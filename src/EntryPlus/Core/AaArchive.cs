@@ -19,7 +19,8 @@ namespace EntryPlus.Core
         public const string AaDir = "opt/aa";
         public const string PluginDir = "opt/hmi/data/ro/Plugins/EntryAad";
         public static readonly string[] Programs = { "opt/aa/entry-aad", "opt/aa/aa-supervisor", PluginDir + "/libEntryAad.so" };
-        private static readonly string[] Extras = { "MD5SUMS", "INSTALLATION.md", "LICENSE.md" };
+        // UPDATE and UPDATE.sig (from 1.0.0): the manifest and signature of the update from a USB stick, not installed
+        private static readonly string[] Extras = { "MD5SUMS", "INSTALLATION.md", "LICENSE.md", "UPDATE", "UPDATE.sig" };
 
         public string FileName { get; private set; } = "";
         public string Top { get; private set; } = "";

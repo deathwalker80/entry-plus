@@ -21,6 +21,7 @@ namespace EntryPlus.UI
         private string _password = "";
         private bool _sshOpen;
         private List<GhRelease> _releases = new List<GhRelease>();
+        private List<GhRelease> _cpReleases = new List<GhRelease>();   // deathwalker80/entry-carplay
         private UnitStatus? _status;
         private bool _busy;
 
@@ -35,6 +36,7 @@ namespace EntryPlus.UI
         private StatusTile _stUnit = null!;
         private StatusTile _stSsh = null!;
         private StatusTile _stAa = null!;
+        private StatusTile _stCp = null!;
         private StatusTile _stLatest = null!;
         private Label _stBusy = null!;
         private BusyBar _busyBar = null!;
@@ -139,8 +141,8 @@ namespace EntryPlus.UI
             version.Location = new Point(80, 42);
             header.Controls.Add(version);
             int textLeft = 78 + Math.Max(title.PreferredWidth, version.PreferredWidth) + 40;
-            var sub = Theme.Label(L.T("BMW / MINI EntryNav2 (Entry Evo) - Android Auto di Jiraiya43 via cavo ENET",
-                "BMW / MINI EntryNav2 (Entry Evo) - Jiraiya43's Android Auto over the ENET cable"), Theme.Small, Theme.Dim);
+            var sub = Theme.Label(L.T("BMW / MINI EntryNav2 (Entry Evo) - Android Auto di Jiraiya43 e CarPlay, via cavo ENET",
+                "BMW / MINI EntryNav2 (Entry Evo) - Jiraiya43's Android Auto and CarPlay, over the ENET cable"), Theme.Small, Theme.Dim);
             sub.AutoSize = false;
             sub.AutoEllipsis = true;
             sub.Location = new Point(textLeft, 16);
@@ -195,28 +197,31 @@ namespace EntryPlus.UI
             var state = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 5,
+                ColumnCount = 6,
                 RowCount = 1,
                 BackColor = Theme.Back,
                 Padding = new Padding(18, 14, 8, 12),
                 Margin = new Padding(0),
             };
-            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 17));
-            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26));
-            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 17));
+            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14));
             state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22));
-            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18));
+            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 15));
+            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16));
+            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16));
+            state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 17));
             state.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             _stNet = new StatusTile { Title = L.T("Rete", "Network"), Dock = DockStyle.Fill };
             _stUnit = new StatusTile { Title = L.T("Testata", "Head unit"), Dock = DockStyle.Fill };
             _stSsh = new StatusTile { Title = "SSH", Dock = DockStyle.Fill };
             _stAa = new StatusTile { Title = "Android Auto", Dock = DockStyle.Fill };
-            _stLatest = new StatusTile { Title = L.T("Online (Jiraiya43)", "Online (Jiraiya43)"), Dock = DockStyle.Fill };
+            _stCp = new StatusTile { Title = "CarPlay", Dock = DockStyle.Fill };
+            _stLatest = new StatusTile { Title = L.T("Ultime versioni online", "Latest versions online"), Dock = DockStyle.Fill };
             state.Controls.Add(_stNet, 0, 0);
             state.Controls.Add(_stUnit, 1, 0);
             state.Controls.Add(_stSsh, 2, 0);
             state.Controls.Add(_stAa, 3, 0);
-            state.Controls.Add(_stLatest, 4, 0);
+            state.Controls.Add(_stCp, 4, 0);
+            state.Controls.Add(_stLatest, 5, 0);
             root.Controls.Add(state, 0, 2);
 
             // body: page list and page above, complete log below; the divider can be dragged
@@ -477,9 +482,14 @@ namespace EntryPlus.UI
             _stAa.Accent = _status != null && _status.Installed ? (_status.AaRunning ? Theme.Accent : Theme.Good) : Theme.Dim;
             GhRelease? latest = _releases.FirstOrDefault();
             GhRelease? latestRel = _releases.FirstOrDefault(r => !r.Prerelease);
-            _stLatest.Value = latest == null ? L.T("non controllato", "not checked")
-                : AaInstaller.TagVersion(latest.Tag) + (latest.Prerelease ? " (pre-release)" : "") + (latestRel != null && latestRel != latest ? "\nrelease: " + AaInstaller.TagVersion(latestRel.Tag) : "");
-            _stLatest.Accent = latest == null ? Theme.Dim : Theme.Accent;
+            GhRelease? cpLatest = _cpReleases.FirstOrDefault();
+            _stCp.Value = _cpStatus != null ? _cpStatus.Summary() : L.T("non letto", "not read");
+            _stCp.Accent = _cpStatus != null && _cpStatus.Installed ? (_cpStatus.Active ? Theme.Accent : Theme.Good) : Theme.Dim;
+            _stLatest.Value = latest == null && cpLatest == null ? L.T("non controllato", "not checked")
+                : "Android Auto " + (latest == null ? "-" : AaInstaller.TagVersion(latest.Tag) + (latest.Prerelease ? " (pre)" : ""))
+                    + (latestRel != null && latestRel != latest ? ", release " + AaInstaller.TagVersion(latestRel.Tag) : "")
+                    + "\nCarPlay " + (cpLatest == null ? "-" : AaInstaller.TagVersion(cpLatest.Tag) + (cpLatest.Prerelease ? " (pre)" : ""));
+            _stLatest.Accent = latest == null && cpLatest == null ? Theme.Dim : Theme.Accent;
             UpdatePageState();
         }
 
@@ -657,6 +667,18 @@ namespace EntryPlus.UI
             Log.Write("EntryNav2 Android Auto online (" + AaInstaller.Repo + "): " + _releases.Count + " pubblicazioni. Ultima uscita: "
                 + (latest != null ? latest.Tag + (latest.Prerelease ? " (pre-release)" : "") + ", " + latest.Published.ToString("yyyy-MM-dd HH:mm") + " UTC" : "-")
                 + (latestRel != null && latestRel != latest ? "; ultima release: " + latestRel.Tag + ", " + latestRel.Published.ToString("yyyy-MM-dd HH:mm") + " UTC" : ""));
+            // CarPlay's own list: a failure there does not take Android Auto's list away
+            try
+            {
+                _cpReleases = GitHub.Releases(CpInstaller.Repo);
+                GhRelease? cp = _cpReleases.FirstOrDefault();
+                Log.Write("CarPlay online (" + CpInstaller.Repo + "): " + _cpReleases.Count + " pubblicazioni. Ultima: "
+                    + (cp != null ? cp.Tag + (cp.Prerelease ? " (pre-release)" : "") + ", " + cp.Published.ToString("yyyy-MM-dd HH:mm") + " UTC" : "-"));
+            }
+            catch (Exception ex)
+            {
+                Log.Write("CarPlay online (" + CpInstaller.Repo + "): elenco non letto: " + ex.Message);
+            }
             BeginInvoke(new Action(FillReleaseList));
         }
     }

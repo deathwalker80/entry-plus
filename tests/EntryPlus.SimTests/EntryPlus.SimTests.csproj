@@ -11,6 +11,11 @@
     <Compile Include="../../src/EntryPlus/Core/*.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- the original Android Auto icon of the Media menu -->
+    <EmbeddedResource Include="../../src/EntryPlus/Assets/aa_row_icon_63x54.png" LogicalName="aa_row_icon_63x54.png" />
+    <EmbeddedResource Include="../../src/EntryPlus/Assets/aa_content_preview_549x484.png" LogicalName="aa_content_preview_549x484.png" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="SSH.NET" Version="2024.2.0" />
   </ItemGroup>
 </Project>

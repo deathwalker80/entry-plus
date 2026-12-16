@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Windows.Forms;
 using EntryPlus.Core;
 
@@ -19,6 +20,15 @@ namespace EntryPlus.UI
         private ListView _relList = null!;
         private TextBox _relNotes = null!;
         private CheckBox _cPre = null!;
+        private CheckBox _cInstAa = null!;     // what the install button puts on the unit: Android Auto, CarPlay or both
+        private CheckBox _cInstCp = null!;
+        private ListView _cpList = null!;
+        private TextBox _cpNotes = null!;
+        private Label _lCpInstalled = null!;
+        private Button _bInstall = null!;
+        private CheckBox _cAaIcon = null!;     // the original Android Auto icon in the Media menu
+        private CheckBox _cMini = null!;       // CarPlay's car icon: MINI (else BMW)
+        private CpStatus? _cpStatus;
         private Label _lInstalled = null!;
         private Label _lBackup = null!;
 
@@ -34,6 +44,8 @@ namespace EntryPlus.UI
 
         // maintenance
         private CheckBox _cPurge = null!;
+        private CheckBox _cRemAa = null!;
+        private CheckBox _cRemCp = null!;
 
         // updates
         private TextBox _updOut = null!;
@@ -199,6 +211,7 @@ namespace EntryPlus.UI
         private void ReadState()
         {
             _status = AaInstaller.ReadStatus(_unit!, _releases);
+            _cpStatus = _status.IsEntryEvo ? CpInstaller.ReadStatus(_unit!) : null;
             UnitStatus s = _status;
             string kind = s.IsEntryEvo ? "EntryNav2 / Entry Evo (Linux)"
                 : s.IsQnx ? L.T("QNX: e' una NBT EVO, usa NBT Companion", "QNX: this is an NBT EVO, use NBT Companion")
@@ -219,6 +232,7 @@ namespace EntryPlus.UI
                 + L.T("Processi Android Auto: ", "Android Auto processes: ") + (s.AaRunning ? s.Running : L.T("nessuno", "none")) + "\r\n"
                 + L.T("App dell'iDrive caricata da HmiMain3D: ", "iDrive app loaded by HmiMain3D: ") + (s.PluginLoaded ? L.T("si", "yes") : "no") + "\r\n"
                 + L.T("Preferenze attive: ", "Active preferences: ") + (flags.Length > 0 ? flags : "-") + "\r\n"
+                + "CarPlay: " + (_cpStatus != null ? _cpStatus.Summary() : "-") + "\r\n"
                 + (dataFiles.Contains("app.disable") || dataFiles.Contains("app-guard")
                     ? L.T("Guardia: app.disable / app-guard presenti (l'app dell'iDrive puo' essere spenta: pagina 3)\r\n", "Guard: app.disable / app-guard present (the iDrive app may be off: page 3)\r\n")
                     : "");
@@ -252,50 +266,126 @@ namespace EntryPlus.UI
 
         private Panel PageAa()
         {
-            _relList = Theme.List();
-            _relList.Columns.Add(L.T("Versione", "Version"), 170);
-            _relList.Columns.Add(L.T("Tipo", "Type"), 110);
-            _relList.Columns.Add(L.T("Data (UTC)", "Date (UTC)"), 140);
-            _relList.Columns.Add(L.T("Archivio", "Archive"), 330);
-            _relList.SelectedIndexChanged += (s, e) =>
-            {
-                GhRelease? r = SelectedRelease();
-                _relNotes.Text = r == null ? "" : (r.Body.Length > 0 ? r.Body.Replace("\r\n", "\n").Replace("\n", "\r\n") : L.T("(nessuna nota)", "(no notes)"));
-            };
-            _relNotes = Output();
-            _cPre = Theme.Check(L.T("Mostra anche le pre-release (provate solo su PC e QEMU finche' non diventano release)", "Also show pre-releases (only tested on a PC and under QEMU until they become a release)"), _settings.ShowPrereleases);
+            _cPre = Theme.Check(L.T("Mostra anche le pre-release (non ancora provate in auto)", "Also show pre-releases (not tried in a car yet)"), _settings.ShowPrereleases);
             _cPre.CheckedChanged += (s, e) =>
             {
                 _settings.ShowPrereleases = _cPre.Checked;
                 _settings.Save();
                 FillReleaseList();
             };
+
+            // left: Android Auto (Jiraiya43)
+            _relList = ReleaseList();
+            _relList.SelectedIndexChanged += (s, e) =>
+            {
+                _relNotes.Text = Notes(SelectedRelease());
+                UpdateInstallButton();
+            };
+            _relNotes = Output();
+            _cInstAa = Theme.Check(L.T("Installa Android Auto", "Install Android Auto"), true);
+            _cAaIcon = Theme.Check(L.T("Icona originale nel menu Media", "Original icon in the Media menu"), true);
             _lInstalled = Theme.Label("", Theme.Bold);
-            _lBackup = Theme.Label("", Theme.Small, Theme.Dim);
-            Control content = Grid(
-                (Row(_cPre), 0),
-                (_relList, 60),
-                (Theme.Label(L.T("Note di rilascio (Jiraiya43)", "Release notes (Jiraiya43)"), Theme.Bold, Theme.Dim), 0),
-                (_relNotes, 40),
+            Control aa = Grid(
+                (Theme.Label(L.T("ANDROID AUTO  ·  Jiraiya43/EntryNav2-Android-Auto", "ANDROID AUTO  ·  Jiraiya43/EntryNav2-Android-Auto"), Theme.Bold, Theme.Accent), 0),
                 (_lInstalled, 0),
-                (_lBackup, 0));
+                (Row(_cInstAa, _cAaIcon), 0),
+                (Theme.Label(L.T("Versione da installare:", "Version to install:"), Theme.Bold, Theme.Dim), 0),
+                (_relList, 55),
+                (Theme.Label(L.T("Note della versione scelta", "Notes of the chosen version"), Theme.Bold, Theme.Dim), 0),
+                (_relNotes, 45));
+
+            // right: CarPlay (DeathWalkeR)
+            _cpList = ReleaseList();
+            _cpList.SelectedIndexChanged += (s, e) =>
+            {
+                _cpNotes.Text = Notes(SelectedCpRelease());
+                UpdateInstallButton();
+            };
+            _cpNotes = Output();
+            _cInstCp = Theme.Check(L.T("Installa CarPlay", "Install CarPlay"), true);
+            _cMini = Theme.Check(L.T("Auto MINI (icona MINI; altrimenti BMW)", "MINI car (MINI icon; otherwise BMW)"), false);
+            _lCpInstalled = Theme.Label("", Theme.Bold);
+            Control cp = Grid(
+                (Theme.Label(L.T("CARPLAY VIA CAVO  ·  deathwalker80/entry-carplay", "CARPLAY OVER THE CABLE  ·  deathwalker80/entry-carplay"), Theme.Bold, Theme.Accent), 0),
+                (_lCpInstalled, 0),
+                (Row(_cInstCp, _cMini), 0),
+                (Theme.Label(L.T("Versione da installare:", "Version to install:"), Theme.Bold, Theme.Dim), 0),
+                (_cpList, 55),
+                (Theme.Label(L.T("Note della versione scelta", "Notes of the chosen version"), Theme.Bold, Theme.Dim), 0),
+                (_cpNotes, 45));
+
+            var cols = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = Theme.Panel, Margin = new Padding(0) };
+            cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            cols.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            aa.Dock = DockStyle.Fill;
+            aa.Margin = new Padding(0, 0, 14, 0);
+            cp.Dock = DockStyle.Fill;
+            cp.Margin = new Padding(14, 0, 0, 0);
+            cols.Controls.Add(aa, 0, 0);
+            cols.Controls.Add(cp, 1, 0);
+            _cInstAa.CheckedChanged += (s, e) => UpdateInstallButton();
+            _cInstCp.CheckedChanged += (s, e) => UpdateInstallButton();
+
+            _lBackup = Theme.Label("", Theme.Small, Theme.Dim);
+            Control content = Grid((Row(_cPre), 0), (cols, 100), (_lBackup, 0));
+            _bInstall = Act(L.T("Installa Android Auto e CarPlay", "Install Android Auto and CarPlay"), DoInstallSelected, true);
             FillReleaseList();
-            return Page(L.T("Installa / aggiorna Android Auto", "Install / update Android Auto"),
-                L.T("Release e pre-release di Jiraiya43/EntryNav2-Android-Auto, come la sua INSTALLATION.md: SHA-256 di GitHub e del .sha256, archivio in /tmp, md5sum -c, controllo delle librerie, aa-supervisor --compat (nessuna riga @block), " +
-                    "copia di quanto c'e' adesso sul PC, poi / in scrittura solo durante la copia e rilettura md5sum -c. Android Auto va fermato prima dal suo menu dell'iDrive.",
-                    "Releases and pre-releases of Jiraiya43/EntryNav2-Android-Auto, as in its INSTALLATION.md: GitHub and .sha256 SHA-256, archive in /tmp, md5sum -c, library check, aa-supervisor --compat (no @block line), " +
-                    "copy of what is there now on the PC, then / writable only during the copy and md5sum -c read-back. Android Auto must be stopped first from its iDrive menu."),
+            return Page(L.T("Installa Android Auto e CarPlay", "Install Android Auto and CarPlay"),
+                L.T("Spunta cosa installare (uno, l'altro o tutti e due), scegli la versione di ognuno e premi il pulsante blu: un solo riavvio alla fine. " +
+                    "Android Auto come la sua INSTALLATION.md (SHA-256, md5sum -c, controllo delle librerie e aa-supervisor --compat, copia sul PC di quanto c'e' adesso; va fermato prima dal suo menu dell'iDrive). " +
+                    "CarPlay: controllo del chip Apple, poi parte da solo quando colleghi l'iPhone. Per tutti e due / e' in scrittura solo durante la copia e i file sono riletti.",
+                    "Tick what to install (one, the other or both), choose the version of each and press the blue button: one reboot at the end. " +
+                    "Android Auto as its INSTALLATION.md says (SHA-256, md5sum -c, library check and aa-supervisor --compat, copy on the PC of what is there now; stop it first from its iDrive menu). " +
+                    "CarPlay: Apple chip check, then it starts by itself when the iPhone is plugged in. For both, / is writable only during the copy and the files are read back."),
                 content,
-                Act(L.T("Aggiorna elenco", "Refresh list"), () => RunTask(L.T("Controllo online di Android Auto", "Online check of Android Auto"), LoadReleases, false)),
+                _bInstall,
+                Act(L.T("Aggiorna elenchi", "Refresh lists"), () => RunTask(L.T("Controllo online di Android Auto e CarPlay", "Online check of Android Auto and CarPlay"), LoadReleases, false)),
                 Act(L.T("Controlla compatibilita'", "Check compatibility"), DoCheckSelected),
-                Act(L.T("Installa / aggiorna", "Install / update"), DoInstallSelected, true),
-                Act(L.T("Archivio .tar locale...", "Local .tar archive..."), DoInstallLocal),
-                Act(L.T("Ripristina precedente", "Restore previous"), DoRestorePrevious));
+                Act(L.T("Android Auto da .tar locale...", "Android Auto from a local .tar..."), DoInstallLocal),
+                Act(L.T("Ripristina Android Auto precedente", "Restore previous Android Auto"), DoRestorePrevious));
+        }
+
+        private static ListView ReleaseList()
+        {
+            ListView l = Theme.List();
+            l.Columns.Add(L.T("Versione", "Version"), 130);
+            l.Columns.Add(L.T("Tipo", "Type"), 100);
+            l.Columns.Add(L.T("Data (UTC)", "Date (UTC)"), 135);
+            l.Columns.Add(L.T("Dimensione", "Size"), 90);
+            return l;
+        }
+
+        private static string Notes(GhRelease? r)
+        {
+            return r == null ? "" : (r.Body.Length > 0 ? r.Body.Replace("\r\n", "\n").Replace("\n", "\r\n") : L.T("(nessuna nota)", "(no notes)"));
+        }
+
+        /// <summary>The blue button says what it does: Android Auto, CarPlay or both, with the chosen versions.</summary>
+        private void UpdateInstallButton()
+        {
+            if (_bInstall == null || _bInstall.IsDisposed)
+            {
+                return;
+            }
+            bool aa = _cInstAa.Checked, cp = _cInstCp.Checked;
+            string av = SelectedRelease() is GhRelease r ? " " + AaInstaller.TagVersion(r.Tag) : "";
+            string cv = SelectedCpRelease() is GhRelease c ? " " + AaInstaller.TagVersion(c.Tag) : "";
+            _bInstall.Text = aa && cp ? L.T("Installa Android Auto", "Install Android Auto") + av + L.T(" e CarPlay", " and CarPlay") + cv
+                : aa ? L.T("Installa Android Auto", "Install Android Auto") + av
+                : cp ? L.T("Installa CarPlay", "Install CarPlay") + cv
+                : L.T("Spunta cosa installare", "Tick what to install");
+            _bInstall.Enabled = (aa || cp) && !_busy;
         }
 
         private GhRelease? SelectedRelease()
         {
             return _relList.SelectedItems.Count == 1 ? _relList.SelectedItems[0].Tag as GhRelease : null;
+        }
+
+        private GhRelease? SelectedCpRelease()
+        {
+            return _cpList.SelectedItems.Count == 1 ? _cpList.SelectedItems[0].Tag as GhRelease : null;
         }
 
         private void FillReleaseList()
@@ -304,76 +394,176 @@ namespace EntryPlus.UI
             {
                 return;
             }
-            string? keep = SelectedRelease()?.Tag;
-            _relList.BeginUpdate();
-            _relList.Items.Clear();
-            foreach (GhRelease r in _releases.Where(x => _settings.ShowPrereleases || !x.Prerelease))
+            Fill(_relList, _releases, SelectedRelease()?.Tag, AaInstaller.ArchiveAsset);
+            Fill(_cpList, _cpReleases, SelectedCpRelease()?.Tag, CpInstaller.ArchiveAsset);
+            UpdateInstallButton();
+            RefreshState();
+        }
+
+        /// <summary>A list of versions; the newest one shown is chosen when none was.</summary>
+        private void Fill(ListView list, List<GhRelease> releases, string? keep, Func<GhRelease, GhAsset?> asset)
+        {
+            list.BeginUpdate();
+            list.Items.Clear();
+            foreach (GhRelease r in releases.Where(x => _settings.ShowPrereleases || !x.Prerelease))
             {
-                GhAsset? a = AaInstaller.ArchiveAsset(r);
+                GhAsset? a = asset(r);
                 var it = new ListViewItem(new[]
                 {
                     AaInstaller.TagVersion(r.Tag),
                     r.Prerelease ? "pre-release" : "release",
                     r.Published.ToString("yyyy-MM-dd HH:mm"),
-                    a != null ? a.Name + "  (" + (a.Size / 1024.0).ToString("0") + " KB)" : "-",
+                    a != null ? (a.Size / 1024.0).ToString("0") + " KB" : "-",
                 })
                 {
                     Tag = r,
                     ForeColor = r.Prerelease ? Theme.Warn : Theme.Text,
                 };
-                _relList.Items.Add(it);
+                list.Items.Add(it);
                 if (r.Tag == keep)
                 {
                     it.Selected = true;
                 }
             }
-            _relList.EndUpdate();
-            RefreshState();
+            if (list.SelectedItems.Count == 0 && list.Items.Count > 0)
+            {
+                list.Items[0].Selected = true;
+            }
+            list.EndUpdate();
         }
 
         private void DoCheckSelected()
         {
-            GhRelease? rel = SelectedRelease();
-            if (rel == null)
+            bool aa = _cInstAa.Checked, cp = _cInstCp.Checked;
+            GhRelease? rel = SelectedRelease(), crel = SelectedCpRelease();
+            if (!Ready(aa, cp, rel, crel))
             {
-                Warn(L.T("Seleziona una versione nell'elenco.", "Select a version in the list."));
                 return;
             }
-            RunTask(L.T("Controllo di compatibilita' di ", "Compatibility check of ") + AaInstaller.TagVersion(rel.Tag), () =>
+            RunTask(L.T("Controllo di compatibilita'", "Compatibility check"), () =>
             {
-                AaArchive a = AaInstaller.DownloadRelease(rel);
-                CheckOnly(a);
+                if (aa)
+                {
+                    CheckOnly(AaInstaller.DownloadRelease(rel!));
+                }
+                if (cp)
+                {
+                    CpArchive c = CpInstaller.DownloadRelease(crel!);
+                    ReadState();
+                    AaInstaller.RequireEntryEvo(_status!);
+                    try
+                    {
+                        CpInstaller.Check(_unit!, c, _status!.FreeKb);
+                        InfoFromTask(L.T("CarPlay ", "CarPlay ") + c.Version + L.T(": il chip Apple risponde, si puo' installare.", ": the Apple chip answers, it can be installed."));
+                    }
+                    finally
+                    {
+                        _unit!.CleanStage();
+                    }
+                }
             });
+        }
+
+        /// <summary>Something ticked, and a version chosen for each ticked one.</summary>
+        private bool Ready(bool aa, bool cp, GhRelease? rel, GhRelease? crel)
+        {
+            if (!aa && !cp)
+            {
+                Warn(L.T("Spunta cosa installare: Android Auto, CarPlay o tutti e due.", "Tick what to install: Android Auto, CarPlay or both."));
+                return false;
+            }
+            if (aa && rel == null)
+            {
+                Warn(L.T("Scegli la versione di Android Auto nell'elenco di sinistra (premi «Aggiorna elenchi» se e' vuoto).",
+                    "Choose the Android Auto version in the left list (press \"Refresh lists\" if it is empty)."));
+                return false;
+            }
+            if (cp && crel == null)
+            {
+                Warn(L.T("Scegli la versione di CarPlay nell'elenco di destra (premi «Aggiorna elenchi» se e' vuoto).",
+                    "Choose the CarPlay version in the right list (press \"Refresh lists\" if it is empty)."));
+                return false;
+            }
+            return true;
         }
 
         private void DoInstallSelected()
         {
-            GhRelease? rel = SelectedRelease();
-            if (rel == null)
+            bool aa = _cInstAa.Checked, cp = _cInstCp.Checked, icon = _cAaIcon.Checked;
+            string oem = _cMini.Checked ? "mini" : "bmw";
+            GhRelease? rel = SelectedRelease(), crel = SelectedCpRelease();
+            if (!Ready(aa, cp, rel, crel))
             {
-                Warn(L.T("Seleziona una versione nell'elenco.", "Select a version in the list."));
                 return;
             }
-            InstallRelease(rel);
+            var what = new StringBuilder();
+            if (aa)
+            {
+                what.Append("• Android Auto ").Append(AaInstaller.TagVersion(rel!.Tag)).Append(rel.Prerelease ? " (pre-release)" : "")
+                    .Append(icon ? L.T(", icona originale nel menu Media", ", original icon in the Media menu") : "").Append('\n')
+                    .Append(L.T("   prima: controllo completo (nulla viene scritto) e copia sul PC di quanto c'e' adesso; poi /opt/aa e plugin EntryAad, rilettura md5sum -c\n",
+                        "   first: full check (nothing written) and copy on the PC of what is there now; then /opt/aa and the EntryAad plugin, md5sum -c read-back\n"));
+            }
+            if (cp)
+            {
+                what.Append("• CarPlay ").Append(AaInstaller.TagVersion(crel!.Tag)).Append(crel.Prerelease ? " (pre-release)" : "")
+                    .Append(L.T(", icona ", ", icon ")).Append(oem.ToUpperInvariant()).Append('\n')
+                    .Append(L.T("   prima: controllo del chip Apple (nulla viene scritto); poi /opt/entry-carplay e servizio entry-carplay, rilettura md5\n",
+                        "   first: Apple chip check (nothing written); then /opt/entry-carplay and the entry-carplay service, md5 read-back\n"));
+            }
+            if (!Confirm(L.T("Installo:\n\n", "Install:\n\n") + what + L.T("\nAlla fine ti chiedo se riavviare la testata. Procedo?", "\nAt the end I ask whether to reboot the head unit. Go on?")))
+            {
+                return;
+            }
+            RunTask(aa && cp ? L.T("Installazione di Android Auto e CarPlay", "Install of Android Auto and CarPlay")
+                : aa ? L.T("Installazione di Android Auto", "Install of Android Auto") : L.T("Installazione di CarPlay", "Install of CarPlay"), () =>
+            {
+                // both downloaded and checked on the PC before anything is written
+                AaArchive? a = aa ? AaInstaller.DownloadRelease(rel!) : null;
+                CpArchive? c = cp ? CpInstaller.DownloadRelease(crel!) : null;
+                if (a != null)
+                {
+                    InstallFlow(icon ? AaIcon.Apply(a) : a, false);
+                }
+                if (c != null)
+                {
+                    CarPlayFlow(c, oem);
+                }
+                AskReboot((a != null && c != null ? L.T("Android Auto e CarPlay installati e riletti", "Android Auto and CarPlay installed and read back")
+                        : a != null ? L.T("Android Auto installato e riletto", "Android Auto installed and read back") : L.T("CarPlay installato e riletto", "CarPlay installed and read back"))
+                    + L.T(": tutti i file OK.\n\nL'iDrive carica le app solo all'avvio: riavvio adesso la testata?\n", ": all files OK.\n\niDrive loads the apps only at start: reboot the head unit now?\n")
+                    + (c != null ? L.T("(Poi CarPlay parte da solo quando colleghi l'iPhone", "(Then CarPlay starts by itself when you plug in the iPhone") : "(")
+                    + (a != null ? (c != null ? "; " : "") + L.T("Android Auto da Media > Android Auto", "Android Auto from Media > Android Auto") : "") + ".)");
+            });
         }
 
-        private void InstallRelease(GhRelease rel)
+        /// <summary>CarPlay's check and installation (nothing is written when the check fails).</summary>
+        private void CarPlayFlow(CpArchive c, string oem)
         {
-            string v = AaInstaller.TagVersion(rel.Tag);
-            string text = L.T("Installo Android Auto ", "Install Android Auto ") + v + (rel.Prerelease
-                    ? L.T(" (PRE-RELEASE: provata da Jiraiya43 solo su PC e sotto QEMU, non ancora in auto)", " (PRE-RELEASE: tested by Jiraiya43 only on a PC and under QEMU, not in a car yet)")
-                    : "") + "\n\n"
-                + L.T("Prima: controllo completo (nulla viene scritto) e copia sul PC di quanto c'e' adesso.\nPoi: copia in /opt/aa e nel plugin EntryAad, rilettura md5sum -c.\nAlla fine ti chiedo se riavviare la testata.\n\nProcedo?",
-                    "First: full check (nothing is written) and copy on the PC of what is there now.\nThen: copy to /opt/aa and the EntryAad plugin, md5sum -c read-back.\nAt the end I ask whether to reboot the head unit.\n\nGo on?");
-            if (!Confirm(text))
+            ReadState();
+            AaInstaller.RequireEntryEvo(_status!);
+            try
             {
-                return;
+                CpInstaller.Check(_unit!, c, _status!.FreeKb);
+                CpInstaller.Install(_unit!, c, oem);
             }
-            RunTask(L.T("Installazione di Android Auto ", "Install of Android Auto ") + v, () =>
+            finally
             {
-                AaArchive a = AaInstaller.DownloadRelease(rel);
-                InstallFlow(a);
-            });
+                _unit!.CleanStage();
+            }
+            ReadState();
+        }
+
+        private void AskReboot(string text)
+        {
+            if (ConfirmFromTask(text))
+            {
+                RebootNow();
+            }
+            else
+            {
+                Log.Write("Riavvio rimandato: quanto installato parte al prossimo riavvio della testata.");
+            }
         }
 
         private void DoInstallLocal()
@@ -452,7 +642,7 @@ namespace EntryPlus.UI
             }
         }
 
-        private void InstallFlow(AaArchive a)
+        private void InstallFlow(AaArchive a, bool askReboot = true)
         {
             Preflight();
             try
@@ -493,6 +683,10 @@ namespace EntryPlus.UI
                 _unit!.CleanStage();
             }
             ReadState();
+            if (!askReboot)
+            {
+                return;
+            }
             bool reboot = ConfirmFromTask(L.T("Installato e riletto: tutti i file OK.\n\nL'iDrive carica l'app solo all'avvio: riavvio adesso la testata?\n(Poi: Media > Android Auto > Démarrer / Start.)",
                 "Installed and read back: all files OK.\n\niDrive loads the app only at start: reboot the head unit now?\n(Then: Media > Android Auto > Démarrer / Start.)"));
             if (reboot)
@@ -697,18 +891,21 @@ namespace EntryPlus.UI
             var notes = Theme.Label(L.T(
                 "Riavvio: sync via SSH, poi reset 11 01 via diagnosi (porta 6801): il solo reboot via SSH ferma i servizi delle EntryNav2 ma non le riavvia. Se non risponde neanche la diagnosi: tasto di accensione dell'iDrive premuto per circa 30 secondi.\n\n" +
                 "Rimozione (INSTALLATION.md, \"Désinstaller\"): ferma prima Android Auto dal suo menu; / in scrittura solo per togliere /opt/aa e il plugin EntryAad, poi di nuovo in sola lettura. " +
-                "La cartella Plugins viene tolta solo se l'aveva creata Entry Plus ed e' vuota. Alla fine serve un riavvio.",
+                "La cartella Plugins viene tolta solo se l'aveva creata Entry Plus ed e' vuota. CarPlay: servizio fermato (ridà l'iPhone alla testata), poi / in scrittura solo per togliere /opt/entry-carplay e il servizio; tolti anche i suoi dati. Alla fine serve un riavvio.",
                 "Reboot: sync over SSH, then 11 01 reset over diagnostics (port 6801): reboot alone over SSH stops the EntryNav2 services but does not restart it. If diagnostics do not answer either: hold iDrive's power button for about 30 seconds.\n\n" +
                 "Removal (INSTALLATION.md, \"Désinstaller\"): stop Android Auto from its menu first; / writable only to remove /opt/aa and the EntryAad plugin, then read-only again. " +
-                "The Plugins folder is removed only if Entry Plus created it and it is empty. A reboot is needed at the end."),
+                "The Plugins folder is removed only if Entry Plus created it and it is empty. CarPlay: service stopped (it gives the iPhone back to the unit), then / writable only to remove /opt/entry-carplay and the service; its data are removed too. A reboot is needed at the end."),
                 Theme.Body, Theme.Dim);
             notes.MaximumSize = new Size(880, 0);
-            Control content = Grid((notes, 0), (Row(_cPurge), 0), (new Panel { BackColor = Theme.Panel }, 100));
+            _cRemAa = Theme.Check("Android Auto", true);
+            _cRemCp = Theme.Check("CarPlay", true);
+            Control content = Grid((notes, 0), (Row(FormLabel(L.T("Cosa togliere:", "What to remove:")), _cRemAa, _cRemCp), 0), (Row(_cPurge), 0),
+                (new Panel { BackColor = Theme.Panel }, 100));
             return Page(L.T("Riavvio e rimozione", "Reboot and removal"),
                 L.T("Operazioni che cambiano lo stato della testata: ognuna chiede conferma.", "Operations that change the state of the head unit: each one asks for confirmation."),
                 content,
                 Act(L.T("Riavvia la testata", "Reboot the head unit"), DoReboot, true),
-                Act(L.T("Rimuovi Android Auto", "Remove Android Auto"), DoRemove));
+                Act(L.T("Rimuovi", "Remove"), DoRemove));
         }
 
         private void DoReboot()
@@ -723,17 +920,45 @@ namespace EntryPlus.UI
 
         private void DoRemove()
         {
-            bool purge = _cPurge.Checked;
-            if (!Confirm(L.T("Rimuovo Android Auto (/opt/aa e plugin EntryAad)", "Remove Android Auto (/opt/aa and the EntryAad plugin)")
-                + (purge ? L.T(" e le sue impostazioni", " and its settings") : L.T("; le impostazioni restano", "; the settings stay"))
-                + L.T(".\nPrima ne faccio una copia sul PC (\"Ripristina precedente\" la rimette). Procedo?", ".\nA copy is made on the PC first (\"Restore previous\" puts it back). Go on?")))
+            bool purge = _cPurge.Checked, aa = _cRemAa.Checked, cp = _cRemCp.Checked;
+            if (!aa && !cp)
+            {
+                Warn(L.T("Scegli cosa togliere: Android Auto, CarPlay o tutti e due.", "Choose what to remove: Android Auto, CarPlay or both."));
+                return;
+            }
+            if (!Confirm((aa ? L.T("Rimuovo Android Auto (/opt/aa e plugin EntryAad)", "Remove Android Auto (/opt/aa and the EntryAad plugin)")
+                    + (purge ? L.T(" e le sue impostazioni", " and its settings") : L.T("; le impostazioni restano", "; the settings stay"))
+                    + L.T(".\nPrima ne faccio una copia sul PC (\"Ripristina precedente\" la rimette).", ".\nA copy is made on the PC first (\"Restore previous\" puts it back).") : "")
+                + (cp ? (aa ? "\n" : "") + L.T("Rimuovo CarPlay (/opt/entry-carplay, il suo servizio e i suoi dati).", "Remove CarPlay (/opt/entry-carplay, its service and its data).") : "")
+                + L.T(" Procedo?", " Go on?")))
             {
                 return;
             }
-            RunTask(L.T("Rimozione di Android Auto", "Removal of Android Auto"), () =>
+            RunTask(L.T("Rimozione", "Removal"), () =>
             {
                 ReadState();
                 AaInstaller.RequireEntryEvo(_status!);
+                if (cp)
+                {
+                    if (_cpStatus == null || (!_cpStatus.Installed && !_cpStatus.Partly))
+                    {
+                        Log.Write("CarPlay non e' installato su questa testata.");
+                    }
+                    else
+                    {
+                        CpInstaller.Remove(_unit!);
+                        Log.Write("CarPlay rimosso.");
+                    }
+                    if (!aa)
+                    {
+                        ReadState();
+                        if (ConfirmFromTask(L.T("Rimosso. Riavvio adesso la testata?", "Removed. Reboot the head unit now?")))
+                        {
+                            RebootNow();
+                        }
+                        return;
+                    }
+                }
                 AaInstaller.RequireStopped(_status!);
                 if (!_status!.Installed && !_status.PartlyInstalled)
                 {
@@ -762,7 +987,8 @@ namespace EntryPlus.UI
                     "Entry Plus updates itself from the releases of " + SelfUpdate.Repo + " (GitHub SHA-256, version inside the exe). Android Auto: the version on the head unit against Jiraiya43's releases."),
                 content,
                 Act(L.T("Controlla", "Check"), () => RunTask(L.T("Controllo degli aggiornamenti", "Update check"), CheckAllUpdates, false), true),
-                Act(L.T("Aggiorna Android Auto", "Update Android Auto"), DoUpdateAa));
+                Act(L.T("Aggiorna Android Auto", "Update Android Auto"), DoUpdateAa),
+                Act(L.T("Aggiorna CarPlay", "Update CarPlay"), DoUpdateCp));
         }
 
         private void CheckAllUpdates()
@@ -774,7 +1000,10 @@ namespace EntryPlus.UI
             string text = "Entry Plus " + AppInfo.Version + "\r\n\r\n"
                 + L.T("Android Auto sulla testata: ", "Android Auto on the head unit: ") + installed + "\r\n"
                 + L.T("Ultima release: ", "Latest release: ") + (latestRel != null ? AaInstaller.TagVersion(latestRel.Tag) + "  (" + latestRel.Published.ToString("yyyy-MM-dd") + ")" : "-") + "\r\n"
-                + L.T("Ultima pubblicazione: ", "Latest publication: ") + (latest != null ? AaInstaller.TagVersion(latest.Tag) + (latest.Prerelease ? " pre-release" : "") + "  (" + latest.Published.ToString("yyyy-MM-dd HH:mm") + " UTC)" : "-") + "\r\n";
+                + L.T("Ultima pubblicazione: ", "Latest publication: ") + (latest != null ? AaInstaller.TagVersion(latest.Tag) + (latest.Prerelease ? " pre-release" : "") + "  (" + latest.Published.ToString("yyyy-MM-dd HH:mm") + " UTC)" : "-") + "\r\n"
+                + "\r\n" + L.T("CarPlay sulla testata: ", "CarPlay on the head unit: ") + (_cpStatus != null ? _cpStatus.Summary() : "-") + "\r\n"
+                + L.T("Ultima versione di CarPlay: ", "Latest CarPlay version: ") + (_cpReleases.FirstOrDefault() is GhRelease cp
+                    ? AaInstaller.TagVersion(cp.Tag) + (cp.Prerelease ? " pre-release" : "") + "  (" + cp.Published.ToString("yyyy-MM-dd HH:mm") + " UTC)" : "-") + "\r\n";
             Ui(() => _updOut.Text = text);
             CheckSelfUpdate(true);
         }
@@ -804,6 +1033,58 @@ namespace EntryPlus.UI
                 }
             }
             InstallRelease(target);
+        }
+
+        /// <summary>Android Auto alone, from the updates page (the original icon as ticked on page 2).</summary>
+        private void InstallRelease(GhRelease rel)
+        {
+            string v = AaInstaller.TagVersion(rel.Tag);
+            bool icon = _cAaIcon == null || _cAaIcon.Checked;
+            if (!Confirm(L.T("Aggiorno Android Auto a ", "Update Android Auto to ") + v + (rel.Prerelease ? " (pre-release)" : "")
+                + (icon ? L.T(", con l'icona originale nel menu Media", ", with the original icon in the Media menu") : "") + ".\n\n"
+                + L.T("Prima: controllo completo (nulla viene scritto) e copia sul PC di quanto c'e' adesso.\nPoi: copia in /opt/aa e nel plugin EntryAad, rilettura md5sum -c.\nAlla fine ti chiedo se riavviare la testata.\n\nProcedo?",
+                    "First: full check (nothing is written) and copy on the PC of what is there now.\nThen: copy to /opt/aa and the EntryAad plugin, md5sum -c read-back.\nAt the end I ask whether to reboot the head unit.\n\nGo on?")))
+            {
+                return;
+            }
+            RunTask(L.T("Aggiornamento di Android Auto a ", "Update of Android Auto to ") + v, () =>
+            {
+                AaArchive a = AaInstaller.DownloadRelease(rel);
+                InstallFlow(icon ? AaIcon.Apply(a) : a);
+            });
+        }
+
+        /// <summary>The newest CarPlay (the newest release, or publication when pre-releases are shown), if the unit has another one.</summary>
+        private void DoUpdateCp()
+        {
+            GhRelease? target = _settings.ShowPrereleases ? _cpReleases.FirstOrDefault() : _cpReleases.FirstOrDefault(r => !r.Prerelease);
+            if (target == null)
+            {
+                Warn(L.T("Elenco di CarPlay non letto: premi \"Controlla\".", "CarPlay list not read: press \"Check\"."));
+                return;
+            }
+            if (_cpStatus == null || !_cpStatus.Installed)
+            {
+                Warn(L.T("CarPlay non e' installato su questa testata: installalo dalla pagina 2.", "CarPlay is not installed on this head unit: install it from page 2."));
+                return;
+            }
+            string v = AaInstaller.TagVersion(target.Tag);
+            if (_cpStatus.Version == v)
+            {
+                Warn(L.T("Sulla testata c'e' gia' CarPlay ", "The head unit already has CarPlay ") + v + ".");
+                return;
+            }
+            string oem = _cpStatus.Oem == "mini" ? "mini" : "bmw";
+            if (!Confirm(L.T("Aggiorno CarPlay da ", "Update CarPlay from ") + (_cpStatus.Version.Length > 0 ? _cpStatus.Version : "?") + L.T(" a ", " to ") + v
+                + (target.Prerelease ? " (pre-release)" : "") + L.T(", icona ", ", icon ") + oem.ToUpperInvariant() + L.T(". Procedo?", ". Go on?")))
+            {
+                return;
+            }
+            RunTask(L.T("Aggiornamento di CarPlay a ", "Update of CarPlay to ") + v, () =>
+            {
+                CarPlayFlow(CpInstaller.DownloadRelease(target), oem);
+                AskReboot(L.T("CarPlay aggiornato e riletto: tutti i file OK.\n\nRiavvio adesso la testata?", "CarPlay updated and read back: all files OK.\n\nReboot the head unit now?"));
+            });
         }
 
         // ================================================================== 7. SSH: state and closing
@@ -946,6 +1227,11 @@ namespace EntryPlus.UI
             {
                 _lInstalled.Text = L.T("Sulla testata: ", "On the head unit: ") + (_status != null ? _status.Summary() : L.T("non letto (collega la testata)", "not read (connect the head unit)"));
             }
+            if (_lCpInstalled != null && !_lCpInstalled.IsDisposed)
+            {
+                _lCpInstalled.Text = L.T("Sulla testata: ", "On the head unit: ") + (_cpStatus != null ? _cpStatus.Summary() : _status != null ? "-" : L.T("non letto (collega la testata)", "not read (connect the head unit)"));
+            }
+            UpdateInstallButton();
             if (_lBackup != null && !_lBackup.IsDisposed)
             {
                 string? b = _unit != null || _disc != null ? AaInstaller.LatestBackup(CarId) : null;

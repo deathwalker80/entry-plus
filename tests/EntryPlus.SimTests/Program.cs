@@ -242,6 +242,56 @@ internal static class Program
         Check(File.ReadAllText("/tmp/fake_hsfz_seen.txt").Contains("ok 11 01") && !File.Exists(J + "/sim/calls.log"),
             "reboot = sync over SSH + 11 01 over diagnostics (first address down, second used); plain reboot never called");
 
+        Console.WriteLine("== 13 CarPlay: archive, check, install, status, removal");
+        File.Delete(J + "/sim/calls.log");
+        SimSet("scenario", "ok");
+        // the real release archive of deathwalker80/entry-carplay 0.0.17 (built by its tools/package_release.py)
+        byte[] cpTar = File.ReadAllBytes("/home/claude/entryevo-carplay/dist/entry-carplay-0.0.17-armhf.tar");
+        CpArchive real = CpArchive.Parse("entry-carplay-0.0.17-armhf.tar", cpTar);
+        Check(real.Version == "0.0.17" && real.Files.Count == 3 && AaArchive.IsArm32Elf(real.Files[CpArchive.ProgramPath]), "release 0.0.17 parsed: three files, ARM receiver");
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => n.EndsWith("/entry-carplay-supervisor") ? d.Concat(new byte[] { 0x20 }).ToArray() : null)), "MD5", "tampered supervisor refused");
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => null, "entry-carplay-0.0.17/etc/passwd")), "inatteso", "unexpected file refused");
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => n.EndsWith("/entry_carplay") ? File.ReadAllBytes("fake_entry_carplay.sh") : null)), "MD5", "receiver swapped refused");
+        // the same archive with the simulator's fake receiver (a script: the simulated unit does not run ARM)
+        byte[] fakeRx = File.ReadAllBytes("fake_entry_carplay.sh");
+        byte[] simTar = Rewrite(cpTar, (n, d) => n.EndsWith("/entry_carplay") ? fakeRx
+            : n.EndsWith("/MD5SUMS") ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(d).Replace(Hash.Md5(real.Files[CpArchive.ProgramPath]), Hash.Md5(fakeRx))) : null);
+        Expect<StepException>(() => CpArchive.Parse("x.tar", simTar), "ARM", "a receiver that is not an ARM program refused");
+        CpArchive ca = CpArchive.Parse("sim.tar", simTar, false);
+        CpStatus cs = CpInstaller.ReadStatus(u);
+        Check(!cs.Installed && !cs.Partly, "CarPlay not installed");
+        CpInstaller.Check(u, ca, AaInstaller.ReadStatus(u, releases).FreeKb);
+        Check(!Sim("calls.log").Contains("remount") && Sim("calls.log").Contains("--stop-after acp --acp-bus 0 --acp-addr 0x10"), "check: only the chip read, nothing written");
+        Expect<StepException>(() => CpInstaller.Check(u, ca, 1000), "4 MB", "too little space refused");
+        CpInstaller.Install(u, ca, "mini");
+        u.CleanStage();
+        Check(File.Exists(J + "/opt/entry-carplay/entry_carplay") && File.Exists(J + "/opt/entry-carplay/entry-carplay-supervisor")
+            && File.Exists(J + "/etc/systemd/system/entry-carplay.service")
+            && new FileInfo(J + "/etc/systemd/system/multi-user.target.wants/entry-carplay.service").LinkTarget == "/etc/systemd/system/entry-carplay.service"
+            && File.ReadAllText(J + "/var/local/data/EntryCarPlay/oem").Trim() == "mini", "installed: program, supervisor, service, start link, MINI icon");
+        Check(Sim("calls.log").Contains("remount,rw") && Sim("rootstate").Trim() == "ro", "/ writable only for the copy");
+        cs = CpInstaller.ReadStatus(u);
+        Check(cs.Installed && cs.Version == "0.0.17" && cs.Oem == "mini" && File.ReadAllText(J + "/opt/entry-carplay/VERSION").Trim() == "0.0.17", "status: " + cs.Summary());
+        CpInstaller.Remove(u);
+        Check(!Directory.Exists(J + "/opt/entry-carplay") && !File.Exists(J + "/etc/systemd/system/entry-carplay.service")
+            && !File.Exists(J + "/etc/systemd/system/multi-user.target.wants/entry-carplay.service") && !Directory.Exists(J + "/var/local/data/EntryCarPlay")
+            && Sim("rootstate").Trim() == "ro", "removed, / read-only");
+        Check(!CpInstaller.ReadStatus(u).Installed && !CpInstaller.ReadStatus(u).Partly, "status after removal: not installed");
+
+        Console.WriteLine("== 14 original Android Auto icon in the Media menu");
+        var v100 = Rel("v1.0.0", false, "789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa", "");
+        v100.Assets[0].Size = 1044480;
+        AaArchive a100 = AaInstaller.DownloadRelease(v100);
+        AaArchive p100 = AaIcon.Apply(a100);
+        byte[] ours = p100.Files[AaIcon.ImagesPath];
+        byte[] py = File.ReadAllBytes("/home/claude/aa-icon-work/EntryAad_ALL_Images-aa-icon.zip");
+        Check(SameZip(ours, py), "images zip as make_db.py writes it, the same members and bytes as the reference made with Python");
+        Check(p100.Files.Where(f => f.Key != AaIcon.ImagesPath).All(f => a100.Files[f.Key].SequenceEqual(f.Value)) && p100.Files.Count == a100.Files.Count,
+            "every other file of the release unchanged");
+        Check(AaIcon.Apply(a4) == a4 || a4.Files.ContainsKey(AaIcon.ImagesPath), "an archive without the images (or other sizes) is left as it is");
+        Check(AaInstaller.Check(u, p100).Md5Ok, "patched archive passes md5sum -c on the unit");
+        u.CleanStage();
+
         Console.WriteLine();
         Console.WriteLine("RESULT: " + _pass + " passed, " + _fail + " failed");
         return _fail == 0 ? 0 : 1;
@@ -265,6 +315,25 @@ internal static class Program
             if (addName != null) w.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, addName) { DataStream = new MemoryStream(new byte[] { 1 }) });
         }
         return output.ToArray();
+    }
+
+    /// <summary>Two zips with the same members, in the same order, the same contents, CRC, date, attributes and headers.</summary>
+    private static bool SameZip(byte[] x, byte[] y)
+    {
+        using var zx = new System.IO.Compression.ZipArchive(new MemoryStream(x));
+        using var zy = new System.IO.Compression.ZipArchive(new MemoryStream(y));
+        if (zx.Entries.Count != zy.Entries.Count) return false;
+        for (int i = 0; i < zx.Entries.Count; i++)
+        {
+            var ex = zx.Entries[i]; var ey = zy.Entries[i];
+            if (ex.FullName != ey.FullName || ex.Crc32 != ey.Crc32 || ex.Length != ey.Length || ex.ExternalAttributes != ey.ExternalAttributes
+                || ex.LastWriteTime != ey.LastWriteTime) return false;
+            using var sx = ex.Open(); using var sy = ey.Open(); var mx = new MemoryStream(); var my = new MemoryStream();
+            sx.CopyTo(mx); sy.CopyTo(my);
+            if (!mx.ToArray().SequenceEqual(my.ToArray())) return false;
+        }
+        // local and central headers: version, flags, method, no extra fields
+        return x[4] == y[4] && x[6] == y[6] && x[8] == y[8] && x[28] == y[28];
     }
 
     private static byte[] Tamper(byte[] tar, string path, Func<byte[], byte[]> f)

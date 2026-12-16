@@ -242,6 +242,25 @@ internal static class Program
         Check(File.ReadAllText("/tmp/fake_hsfz_seen.txt").Contains("ok 11 01") && !File.Exists(J + "/sim/calls.log"),
             "reboot = sync over SSH + 11 01 over diagnostics (first address down, second used); plain reboot never called");
 
+        Console.WriteLine("== 13 Android Auto 1.0.0 (UPDATE and UPDATE.sig in the archive: USB-stick update only, not installed)");
+        var v100 = Rel("v1.0.0", false, "789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa", "");
+        v100.Assets[0].Size = 1044480;
+        AaArchive a100 = AaInstaller.DownloadRelease(v100);
+        Check(a100.Version == "1.0.0" && a100.Files.Count == 7 && a100.Files.Keys.All(k => k.StartsWith("opt/", StringComparison.Ordinal)),
+            "1.0.0 parsed: the 7 files of opt/aa and EntryAad, version " + a100.Version);
+        Expect<StepException>(() => AaArchive.Parse("x.tar", AddFile(a100.Data, a100.Top + "/UPDATE.old")), "fuori da opt/aa", "a file outside the two folders still refused");
+        Check(AaInstaller.Check(u, a4).CanInstall, "rc.4 check before 1.0.0");
+        AaInstaller.Install(u, a4);
+        u.CleanStage();
+        Check(AaInstaller.Check(u, a100).CanInstall, "1.0.0 check on a unit with rc.4");
+        AaInstaller.Install(u, a100);
+        u.CleanStage();
+        Check(a100.Files.All(f => File.Exists(J + "/" + f.Key) && File.ReadAllBytes(J + "/" + f.Key).SequenceEqual(f.Value)),
+            "1.0.0 installed over rc.4, every file as in the archive");
+        Check(Directory.GetFiles(J + "/opt", "UPDATE*", SearchOption.AllDirectories).Length == 0 && Sim("rootstate").Trim() == "ro",
+            "UPDATE and UPDATE.sig not written to the unit, / read-only again");
+        AaInstaller.Remove(u, true);
+
         Console.WriteLine();
         Console.WriteLine("RESULT: " + _pass + " passed, " + _fail + " failed");
         return _fail == 0 ? 0 : 1;

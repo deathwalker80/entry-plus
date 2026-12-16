@@ -4,11 +4,11 @@ One Windows program (a single `.exe`, nothing to install) that installs, updates
 [EntryNav2 (EntryEvo) Android Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) by **Jiraiya43** on
 BMW / MINI **EntryNav2** head units, over the ENET cable. Same look as NBT Companion and MGU Plus.
 
-**Status: 1.0.3, not tested in a car yet.** Builds up to 1.0.2 were used on a bench EntryEvo (software
+**Status: 1.0.4, not tested in a car yet.** Builds up to 1.0.2 were used on a bench EntryEvo (software
 `202402191339`, 800x480, no Wi-Fi): the connection, the Android Auto installation and the reboot from page 7 were run
 there. Every head-unit step was run against a simulated EntryNav2 (OpenSSH in a
 chroot with BusyBox, Jiraiya43's real release archives; the ARM loader, `aa-supervisor --compat`, `mount` and `reboot`
-simulated): 70 checks passed. The SSH page was run against a simulated HSFZ server answering like the bench capture (acks,
+simulated): 76 checks passed (1.0.4: Android Auto 1.0.0, whose archive also holds `UPDATE` and `UPDATE.sig`, the files of the update from a USB stick, accepted and not installed). The SSH page was run against a simulated HSFZ server answering like the bench capture (acks,
 responsePending, negative answers): 18 checks passed.
 
 **SSH is closed on EntryNav2 from the factory.** Pages 1-6 need a unit with port 22 already open; Entry Plus does not

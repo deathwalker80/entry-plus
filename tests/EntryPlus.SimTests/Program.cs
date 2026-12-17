@@ -350,6 +350,22 @@ internal static class Program
         Check(AaInstaller.Check(u, p100).Md5Ok, "patched archive passes md5sum -c on the unit");
         u.CleanStage();
 
+        Console.WriteLine("== 15 Android Auto 1.0.0 (UPDATE and UPDATE.sig in the archive: USB-stick update only, not installed)");
+        Check(a100.Version == "1.0.0" && a100.Files.Count == 7 && a100.Files.Keys.All(k => k.StartsWith("opt/", StringComparison.Ordinal)),
+            "1.0.0 parsed: the 7 files of opt/aa and EntryAad, version " + a100.Version);
+        Expect<StepException>(() => AaArchive.Parse("x.tar", AddFile(a100.Data, a100.Top + "/UPDATE.old")), "fuori da opt/aa", "a file outside the two folders still refused");
+        Check(AaInstaller.Check(u, a4).CanInstall, "rc.4 check before 1.0.0");
+        AaInstaller.Install(u, a4);
+        u.CleanStage();
+        Check(AaInstaller.Check(u, a100).CanInstall, "1.0.0 check on a unit with rc.4");
+        AaInstaller.Install(u, a100);
+        u.CleanStage();
+        Check(a100.Files.All(f => File.Exists(J + "/" + f.Key) && File.ReadAllBytes(J + "/" + f.Key).SequenceEqual(f.Value)),
+            "1.0.0 installed over rc.4, every file as in the archive");
+        Check(Directory.GetFiles(J + "/opt", "UPDATE*", SearchOption.AllDirectories).Length == 0 && Sim("rootstate").Trim() == "ro",
+            "UPDATE and UPDATE.sig not written to the unit, / read-only again");
+        AaInstaller.Remove(u, true);
+
         Console.WriteLine();
         Console.WriteLine("RESULT: " + _pass + " passed, " + _fail + " failed");
         return _fail == 0 ? 0 : 1;

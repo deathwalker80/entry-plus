@@ -8,7 +8,7 @@ using System.Text;
 namespace EntryPlus.Core
 {
     /// <summary>
-    /// The original Android Auto icon in the Media menu (the user's choice) in place of the road of Jiraiya43's plugin:
+    /// DeathWalkeR's colour Android Auto icon in the Media menu in place of the road of Jiraiya43's plugin:
     /// in the archive's EntryAad_ALL_Images.zip only the row icon (55001.png, 63x54) and the content preview
     /// (55002.png, 549x484) change, and only when both are there at those sizes (else the archive is left as it is).
     /// The zip is written member by member as the project's make_db.py writes it (Python zipfile: deflated, fixed date,
@@ -38,7 +38,7 @@ namespace EntryPlus.Core
             }
             var files = new SortedDictionary<string, byte[]>(a.Files, StringComparer.Ordinal) { [ImagesPath] = patched };
             AaArchive b = AaArchive.Parse(a.FileName, AaArchive.Build(a.Top, files));
-            Log.Write("Icona di Android Auto: righe 55001 e 55002 del menu Media sostituite (icona originale); gli altri file di " + a.Top + " sono quelli di Jiraiya43.");
+            Log.Write("Icona di Android Auto: righe 55001 e 55002 del menu Media sostituite (icona a colori di DeathWalkeR); gli altri file di " + a.Top + " sono quelli di Jiraiya43.");
             return b;
         }
 

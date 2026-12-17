@@ -310,6 +310,11 @@ namespace EntryPlus.Core
             u.Upload(a.Files[CpArchive.SupervisorPath], s + "/entry-carplay-supervisor");
             u.Upload(a.Files[CpArchive.UnitPath], s + "/entry-carplay.service");
             u.UploadText(a.Version + "\n", s + "/VERSION");
+            CmdResult m = u.Run("rm -rf " + s + "/menu && mkdir -p " + s + "/menu && echo CP-STAGE-OK", 30, null, true);
+            if (!m.Text.Contains("CP-STAGE-OK"))
+            {
+                throw new StepException(L.T("Cartella temporanea non creata sulla testata: ", "Temporary folder not created on the head unit: ") + m.All.Trim());
+            }
             foreach (string f in CpArchive.PluginFiles)
             {
                 u.Upload(a.Files[CpArchive.PluginPath + "/" + f], s + "/menu/" + f);

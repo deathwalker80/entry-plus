@@ -352,10 +352,10 @@ namespace EntryPlus.UI
             return Page(L.T("Installa Android Auto e CarPlay", "Install Android Auto and CarPlay"),
                 L.T("Spunta cosa installare (uno, l'altro o tutti e due), scegli la versione di ognuno e premi il pulsante blu: un solo riavvio alla fine. " +
                     "Android Auto come la sua INSTALLATION.md (SHA-256, md5sum -c, controllo delle librerie e aa-supervisor --compat, copia sul PC di quanto c'e' adesso; va fermato prima dal suo menu dell'iDrive). " +
-                    "CarPlay: controllo del chip Apple, poi parte da solo quando colleghi l'iPhone. Per tutti e due / e' in scrittura solo durante la copia e i file sono riletti.",
+                    "CarPlay (beta, solo testate senza Wi-Fi): controllo del chip Apple e di altri CarPlay, voce Apple CarPlay nel menu Media, dopo il riavvio controllo che l'iDrive resti su; parte da solo quando colleghi l'iPhone. Per tutti e due / e' in scrittura solo durante la copia e i file sono riletti.",
                     "Tick what to install (one, the other or both), choose the version of each and press the blue button: one reboot at the end. " +
                     "Android Auto as its INSTALLATION.md says (SHA-256, md5sum -c, library check and aa-supervisor --compat, copy on the PC of what is there now; stop it first from its iDrive menu). " +
-                    "CarPlay: Apple chip check, then it starts by itself when the iPhone is plugged in. For both, / is writable only during the copy and the files are read back."),
+                    "CarPlay (beta, units without Wi-Fi only): Apple chip and other CarPlay check, Apple CarPlay row in the Media menu, after the reboot a check that iDrive stays up; it starts by itself when the iPhone is plugged in. For both, / is writable only during the copy and the files are read back."),
                 content,
                 _bInstall,
                 Act(L.T("Aggiorna elenchi", "Refresh lists"), () => RunTask(L.T("Controllo online di Android Auto e CarPlay", "Online check of Android Auto and CarPlay"), LoadReleases, false)),
@@ -531,7 +531,7 @@ namespace EntryPlus.UI
             if (aa)
             {
                 what.Append("• Android Auto ").Append(AaInstaller.TagVersion(rel!.Tag)).Append(rel.Prerelease ? " (pre-release)" : "")
-                    .Append(icon ? L.T(", icona originale nel menu Media", ", original icon in the Media menu") : "").Append('\n')
+                    .Append(icon ? L.T(", icona a colori nel menu Media", ", colour icon in the Media menu") : "").Append('\n')
                     .Append(L.T("   prima: controllo completo (nulla viene scritto) e copia sul PC di quanto c'e' adesso; poi /opt/aa e plugin EntryAad, rilettura md5sum -c\n",
                         "   first: full check (nothing written) and copy on the PC of what is there now; then /opt/aa and the EntryAad plugin, md5sum -c read-back\n"));
             }
@@ -1073,13 +1073,13 @@ namespace EntryPlus.UI
             InstallRelease(target);
         }
 
-        /// <summary>Android Auto alone, from the updates page (the original icon as ticked on page 2).</summary>
+        /// <summary>Android Auto alone, from the updates page (the colour icon as ticked on page 2).</summary>
         private void InstallRelease(GhRelease rel)
         {
             string v = AaInstaller.TagVersion(rel.Tag);
             bool icon = _cAaIcon == null || _cAaIcon.Checked;
             if (!Confirm(L.T("Aggiorno Android Auto a ", "Update Android Auto to ") + v + (rel.Prerelease ? " (pre-release)" : "")
-                + (icon ? L.T(", con l'icona originale nel menu Media", ", with the original icon in the Media menu") : "") + ".\n\n"
+                + (icon ? L.T(", con l'icona a colori nel menu Media", ", with the colour icon in the Media menu") : "") + ".\n\n"
                 + L.T("Prima: controllo completo (nulla viene scritto) e copia sul PC di quanto c'e' adesso.\nPoi: copia in /opt/aa e nel plugin EntryAad, rilettura md5sum -c.\nAlla fine ti chiedo se riavviare la testata.\n\nProcedo?",
                     "First: full check (nothing is written) and copy on the PC of what is there now.\nThen: copy to /opt/aa and the EntryAad plugin, md5sum -c read-back.\nAt the end I ask whether to reboot the head unit.\n\nGo on?")))
             {

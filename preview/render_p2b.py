@@ -29,14 +29,14 @@ def check(x, y, text, on):
     if on: d.line((x + 3, y + 10, x + 6, y + 13, x + 11, y + 5), fill=C["Text"], width=2)
     d.text((x + 20, y + 2), text, font=body, fill=C["Text"]); return x + 20 + d.textlength(text, font=body) + 18
 # title bar
-d.rectangle((0, 0, W, 32), fill=(32, 32, 32)); d.text((40, 16), "Entry Plus 1.0.4", font=small, fill=C["Text"], anchor="lm")
+d.rectangle((0, 0, W, 32), fill=(32, 32, 32)); d.text((40, 16), "Entry Plus 1.0.5", font=small, fill=C["Text"], anchor="lm")
 im.paste(logo.resize((18, 18)), (12, 7), logo.resize((18, 18)))
 for i, s in enumerate(["✕", "☐", "—"]): d.text((W - 23 - i * 46, 16), s, font=body, fill=C["Text"], anchor="mm")
 o = 32
 d.rectangle((0, o, W, o + 74), fill=C["Panel"]); im.paste(logo.resize((50, 50)), (18, o + 12), logo.resize((50, 50)))
 d.text((80, o + 12), "Entry Plus", font=head, fill=C["Text"])
-d.text((80, o + 44), "1.0.4  by DeathWalkeR", font=small, fill=C["Dim"])
-tl = 78 + max(d.textlength("Entry Plus", font=head), d.textlength("1.0.4  by DeathWalkeR", font=small)) + 40
+d.text((80, o + 44), "1.0.5  by DeathWalkeR", font=small, fill=C["Dim"])
+tl = 78 + max(d.textlength("Entry Plus", font=head), d.textlength("1.0.5  by DeathWalkeR", font=small)) + 40
 d.text((tl, o + 18), "BMW / MINI EntryNav2 (Entry Evo) - Android Auto di Jiraiya43 e CarPlay, via cavo ENET", font=small, fill=C["Dim"])
 x = W - 18
 for t in ["Aggiornamenti", "English"]:
@@ -44,7 +44,7 @@ for t in ["Aggiornamenti", "English"]:
     d.text((x + w / 2, o + 37), t, font=bold, fill=C["Text"], anchor="mm"); x -= 12
 o += 77
 tiles = [("Rete", "169.254.214.33", "Good"), ("Testata", "EntryNav2 202402191339\ntelaio WMWXR31060TEST123", "Good"), ("SSH", "collegato a 169.254.1.0", "Good"),
-         ("Android Auto", "non installato", "Dim"), ("CarPlay", "non installato", "Dim"), ("Ultime versioni online", "Android Auto 1.0.0\nCarPlay 0.0.17 (pre)", "Accent")]
+         ("Android Auto", "non installato", "Dim"), ("CarPlay", "non installato", "Dim"), ("Ultime versioni online", "Android Auto 1.0.0\nCarPlay 0.1.15", "Accent")]
 share = [14, 22, 15, 16, 16, 17]; x = 18; tw = W - 26
 for (t, v, c), s in zip(tiles, share):
     w = tw * s / 100 - 10
@@ -65,7 +65,7 @@ for i, n in enumerate(nav):
 # page
 px, pr = 272 + 26, W - 26; y = o + 14
 d.text((px, y), "Installa Android Auto e CarPlay", font=head, fill=C["Text"]); y += 32
-y = wrap(px, y, pr - px, "Spunta cosa installare (uno, l'altro o tutti e due), scegli la versione di ognuno e premi il pulsante blu: un solo riavvio alla fine. Android Auto come la sua INSTALLATION.md (SHA-256, md5sum -c, controllo delle librerie e aa-supervisor --compat, copia sul PC di quanto c'e' adesso; va fermato prima dal suo menu dell'iDrive). CarPlay: controllo del chip Apple, poi parte da solo quando colleghi l'iPhone. Per tutti e due / e' in scrittura solo durante la copia e i file sono riletti.", body, C["Dim"]) + 14
+y = wrap(px, y, pr - px, "Spunta cosa installare (uno, l'altro o tutti e due), scegli la versione di ognuno e premi il pulsante blu: un solo riavvio alla fine. Android Auto come la sua INSTALLATION.md (SHA-256, md5sum -c, controllo delle librerie e aa-supervisor --compat, copia sul PC di quanto c'e' adesso; va fermato prima dal suo menu dell'iDrive). CarPlay (beta, solo testate senza Wi-Fi): controllo del chip Apple e di altri CarPlay, voce Apple CarPlay nel menu Media, dopo il riavvio controllo che l'iDrive resti su; parte da solo quando colleghi l'iPhone. Per tutti e due / e' in scrittura solo durante la copia e i file sono riletti.", body, C["Dim"]) + 14
 cardB = by - 70
 rr((px, y, pr, cardB), 10, C["Panel"], C["Border"])
 cx = px + 16; cy = y + 14
@@ -75,9 +75,11 @@ def column(x0, title, installed, c1, c2, rows, notes):
     yy = cy
     d.text((x0, yy), title, font=bold, fill=C["Accent"]); yy += 22
     d.text((x0, yy), installed, font=bold, fill=C["Text"]); yy += 24
-    x = check(x0, yy, c1[0], c1[1]); check(x, yy, c2[0], c2[1]); yy += 28
+    x = check(x0, yy, c1[0], c1[1])
+    if isinstance(c2, tuple): check(x, yy, c2[0], c2[1]); yy += 28
+    else: yy += 26; yy = wrap(x0, yy, colw, c2, small, C["Dim"]) + 6
     d.text((x0, yy), "Versione da installare:", font=bold, fill=C["Dim"]); yy += 22
-    lb = yy + 150
+    lb = yy + (150 if isinstance(c2, tuple) else 104)
     d.rectangle((x0, yy, x0 + colw, lb), fill=C["Field"], outline=C["Border"])
     xx = x0 + 8
     for t, w in [("Versione", 130), ("Tipo", 100), ("Data (UTC)", 135), ("Dimensione", 90)]:
@@ -93,15 +95,16 @@ def column(x0, title, installed, c1, c2, rows, notes):
     d.text((x0, yy), "Note della versione scelta", font=bold, fill=C["Dim"]); yy += 22
     d.rectangle((x0, yy, x0 + colw, cardB - 34), fill=C["Back"], outline=C["Border"])
     wrap(x0 + 8, yy + 6, colw - 20, notes, mono, C["Text"], 17)
-column(cx, "ANDROID AUTO  ·  Jiraiya43/EntryNav2-Android-Auto", "Sulla testata: non installato", ("Installa Android Auto", True), ("Icona originale nel menu Media", True),
+column(cx, "ANDROID AUTO  ·  Jiraiya43/EntryNav2-Android-Auto", "Sulla testata: non installato", ("Installa Android Auto", True), ("Icona a colori nel menu Media", True),
        [("1.0.0", "release", "2026-12-08 06:20", "1020 KB", True), ("0.13.0-rc.10", "pre-release", "2026-12-01 18:02", "1014 KB", False), ("0.13.0-rc.9", "pre-release", "2026-11-28 21:40", "1012 KB", False)],
        "1.0.0 - first release. Android Auto over the USB cable and wireless on EntryNav2 ...")
-column(cx + colw + 28, "CARPLAY VIA CAVO  ·  deathwalker80/entry-carplay", "Sulla testata: non installato", ("Installa CarPlay", True), ("Auto MINI (icona MINI; altrimenti BMW)", False),
-       [("0.0.17", "pre-release", "2026-12-10 16:20", "1181 KB", True)],
-       "First release of the wired CarPlay for the BMW / MINI EntryNav2 (EntryEvo), pre-release: never used in a car ...")
+column(cx + colw + 28, "CARPLAY VIA CAVO (BETA)  ·  deathwalker80/entry-carplay", "Sulla testata: non installato", ("Installa CarPlay", True),
+       "Beta: provato su una EntryEvo BMW da 6.5\" senza Wi-Fi al banco e in una BMW X1 F48; non ancora su una MINI. Marca e schermo letti dalla codifica dell'iDrive.",
+       [("0.1.15", "release", "2026-12-17 21:30", "1360 KB", True), ("0.0.17", "pre-release", "2026-12-10 16:20", "1181 KB", False)],
+       "Wired CarPlay for the BMW / MINI EntryNav2 (EntryEvo) without Wi-Fi, beta: the Apple CarPlay row in the Media menu ...")
 d.text((cx, cardB - 26), "Copia per \"Ripristina precedente\": nessuna", font=small, fill=C["Dim"])
 x = px; yb = cardB + 14
-for t, p in [("Installa Android Auto 1.0.0 e CarPlay 0.0.17", True), ("Aggiorna elenchi", False), ("Controlla compatibilita'", False), ("Android Auto da .tar locale...", False), ("Ripristina Android Auto precedente", False)]:
+for t, p in [("Installa Android Auto 1.0.0 e CarPlay 0.1.15", True), ("Aggiorna elenchi", False), ("Controlla compatibilita'", False), ("Android Auto da .tar locale...", False), ("Ripristina Android Auto precedente", False)]:
     x = button(x, yb, t, p)
 # log
 rr((18, by + 8, W - 18, H + 32 - 14), 10, C["Panel"], C["Border"])

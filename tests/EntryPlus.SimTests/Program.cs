@@ -242,49 +242,107 @@ internal static class Program
         Check(File.ReadAllText("/tmp/fake_hsfz_seen.txt").Contains("ok 11 01") && !File.Exists(J + "/sim/calls.log"),
             "reboot = sync over SSH + 11 01 over diagnostics (first address down, second used); plain reboot never called");
 
-        Console.WriteLine("== 13 CarPlay: archive, check, install, status, removal");
+        Console.WriteLine("== 13 CarPlay (beta): archive, checks, install with the Media row, status, iDrive after the reboot, removal");
         File.Delete(J + "/sim/calls.log");
         SimSet("scenario", "ok");
-        // the real release archive of deathwalker80/entry-carplay 0.0.17 (built by its tools/package_release.py)
-        byte[] cpTar = File.ReadAllBytes("/home/claude/entryevo-carplay/dist/entry-carplay-0.0.17-armhf.tar");
-        CpArchive real = CpArchive.Parse("entry-carplay-0.0.17-armhf.tar", cpTar);
-        Check(real.Version == "0.0.17" && real.Files.Count == 3 && AaArchive.IsArm32Elf(real.Files[CpArchive.ProgramPath]), "release 0.0.17 parsed: three files, ARM receiver");
+        // the release archives of deathwalker80/entry-carplay (built by its tools/package_release.py)
+        byte[] oldTar = File.ReadAllBytes("/home/claude/entryevo-carplay/dist/entry-carplay-0.0.17-armhf.tar");
+        Expect<StepException>(() => CpArchive.Parse("entry-carplay-0.0.17-armhf.tar", oldTar), "0.1.15", "release 0.0.17 (no Media row) refused, says which version to choose");
+        byte[] cpTar = File.ReadAllBytes("/home/claude/rel-0.1.15/entry-carplay-0.1.15-armhf.tar");
+        CpArchive real = CpArchive.Parse("entry-carplay-0.1.15-armhf.tar", cpTar);
+        Check(real.Version == "0.1.15" && real.Files.Count == 8 && AaArchive.IsArm32Elf(real.Files[CpArchive.ProgramPath])
+            && AaArchive.IsArm32Elf(real.Files[CpArchive.PluginLib]), "release 0.1.15 parsed: eight files, ARM receiver and plugin");
+        string ect = "/home/claude/entry-carplay-test/src/EntryCarPlayTest/Assets/";
+        Check(Hash.Md5(real.Files[CpArchive.ProgramPath]) == Hash.Md5(File.ReadAllBytes(ect + "entry_carplay"))
+            && Hash.Md5(real.Files[CpArchive.SupervisorPath]) == Hash.Md5(File.ReadAllBytes(ect + "entry-carplay-supervisor"))
+            && Hash.Md5(real.Files[CpArchive.UnitPath]) == Hash.Md5(File.ReadAllBytes(ect + "entry-carplay.service"))
+            && CpArchive.PluginFiles.All(f => Hash.Md5(real.Files[CpArchive.PluginPath + "/" + f]) == Hash.Md5(File.ReadAllBytes(ect + "cp-menu/" + f))),
+            "the eight files are byte for byte those of Entry CarPlay Test 0.1.15 (tried on Lino's bench)");
         Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => n.EndsWith("/entry-carplay-supervisor") ? d.Concat(new byte[] { 0x20 }).ToArray() : null)), "MD5", "tampered supervisor refused");
-        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => null, "entry-carplay-0.0.17/etc/passwd")), "inatteso", "unexpected file refused");
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => n.EndsWith("/EntryCarPlayDW_ALL_Images.zip") ? d.Concat(new byte[] { 0x20 }).ToArray() : null)), "MD5", "tampered Media row images refused");
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => null, "entry-carplay-0.1.15/etc/passwd")), "inatteso", "unexpected file refused");
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => null, "entry-carplay-0.1.15/opt/hmi/data/ro/Plugins/EntryCarPlayDW/extra.so")), "inatteso", "unexpected file in the plugin folder refused");
         Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(cpTar, (n, d) => n.EndsWith("/entry_carplay") ? File.ReadAllBytes("fake_entry_carplay.sh") : null)), "MD5", "receiver swapped refused");
         // the same archive with the simulator's fake receiver (a script: the simulated unit does not run ARM)
         byte[] fakeRx = File.ReadAllBytes("fake_entry_carplay.sh");
         byte[] simTar = Rewrite(cpTar, (n, d) => n.EndsWith("/entry_carplay") ? fakeRx
             : n.EndsWith("/MD5SUMS") ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(d).Replace(Hash.Md5(real.Files[CpArchive.ProgramPath]), Hash.Md5(fakeRx))) : null);
         Expect<StepException>(() => CpArchive.Parse("x.tar", simTar), "ARM", "a receiver that is not an ARM program refused");
+        byte[] libSwapped = Rewrite(cpTar, (n, d) => n.EndsWith("/libEntryCarPlayDW.so") ? fakeRx
+            : n.EndsWith("/MD5SUMS") ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(d).Replace(Hash.Md5(real.Files[CpArchive.PluginLib]), Hash.Md5(fakeRx))) : null);
+        Expect<StepException>(() => CpArchive.Parse("x.tar", libSwapped), "plugin", "a Media row plugin that is not an ARM library refused");
         CpArchive ca = CpArchive.Parse("sim.tar", simTar, false);
         CpStatus cs = CpInstaller.ReadStatus(u);
-        Check(!cs.Installed && !cs.Partly, "CarPlay not installed");
-        CpInstaller.Check(u, ca, AaInstaller.ReadStatus(u, releases).FreeKb);
-        Check(!Sim("calls.log").Contains("remount") && Sim("calls.log").Contains("--stop-after acp --acp-bus 0 --acp-addr 0x10"), "check: only the chip read, nothing written");
-        Expect<StepException>(() => CpInstaller.Check(u, ca, 1000), "4 MB", "too little space refused");
-        CpInstaller.Install(u, ca, "mini");
+        Check(!cs.Installed && !cs.Partly && !cs.Menu, "CarPlay not installed");
+        long free = AaInstaller.ReadStatus(u, releases).FreeKb;
+        Expect<StepException>(() => CpInstaller.Check(u, ca, free, true), "Wi-Fi", "a unit with Wi-Fi refused (beta: only without Wi-Fi)");
+        Directory.CreateDirectory(J + "/opt/carplay");
+        File.WriteAllText(J + "/opt/carplay/carplayd", "x");
+        Expect<StepException>(() => CpInstaller.Check(u, ca, free, false), "oguzkarcan", "oguzkarcan's CarPlay on the unit: refused, his files untouched");
+        Check(File.Exists(J + "/opt/carplay/carplayd"), "his carplayd still there");
+        Directory.Delete(J + "/opt/carplay", true);
+        Directory.CreateDirectory(J + "/opt/hmi/data/ro/Plugins/EntryCarPlay");
+        File.WriteAllText(J + "/opt/hmi/data/ro/Plugins/EntryCarPlay/libEntryCarPlay.so", "his");
+        Expect<StepException>(() => CpInstaller.Check(u, ca, free, false), "EntryCarPlay", "Plugins/EntryCarPlay without our mark (his): refused");
+        File.WriteAllText(J + "/opt/hmi/data/ro/Plugins/EntryCarPlay/.installed-by-entry-carplay", "");
+        CpInstaller.Check(u, ca, free, false);
+        Check(!Sim("calls.log").Contains("remount") && Sim("calls.log").Contains("--stop-after acp --acp-bus 0 --acp-addr 0x10"),
+            "check (Plugins/EntryCarPlay with our mark: an early Entry CarPlay Test): only the chip read, nothing written");
+        Expect<StepException>(() => CpInstaller.Check(u, ca, 1000, false), "4 MB", "too little space refused");
+        CpInstaller.Install(u, ca);
         u.CleanStage();
+        string pd = J + "/opt/hmi/data/ro/Plugins/EntryCarPlayDW/";
         Check(File.Exists(J + "/opt/entry-carplay/entry_carplay") && File.Exists(J + "/opt/entry-carplay/entry-carplay-supervisor")
             && File.Exists(J + "/etc/systemd/system/entry-carplay.service")
-            && new FileInfo(J + "/etc/systemd/system/multi-user.target.wants/entry-carplay.service").LinkTarget == "/etc/systemd/system/entry-carplay.service"
-            && File.ReadAllText(J + "/var/local/data/EntryCarPlay/oem").Trim() == "mini", "installed: program, supervisor, service, start link, MINI icon");
+            && new FileInfo(J + "/etc/systemd/system/multi-user.target.wants/entry-carplay.service").LinkTarget == "/etc/systemd/system/entry-carplay.service",
+            "installed: program, supervisor, service, start link");
+        Check(CpArchive.PluginFiles.All(f => File.Exists(pd + f) && Hash.Md5(File.ReadAllBytes(pd + f)) == Hash.Md5(ca.Files[CpArchive.PluginPath + "/" + f]))
+            && File.Exists(pd + ".installed-by-entry-carplay") && !Directory.Exists(J + "/opt/hmi/data/ro/Plugins/EntryCarPlay"),
+            "Media row installed (five files, our mark); the early Plugins/EntryCarPlay with our mark taken away");
+        Check(File.ReadAllText(J + "/var/local/data/EntryCarPlay/oem").Trim() == "bmw", "no brand before: BMW until the plugin reads iDrive's coding");
         Check(Sim("calls.log").Contains("remount,rw") && Sim("rootstate").Trim() == "ro", "/ writable only for the copy");
+        File.WriteAllText(J + "/var/local/data/EntryCarPlay/oem", "mini\n");
+        File.WriteAllText(J + "/var/local/data/EntryCarPlay/app.disable", "");
+        CpInstaller.Install(u, ca);
+        u.CleanStage();
+        Check(File.ReadAllText(J + "/var/local/data/EntryCarPlay/oem").Trim() == "mini" && !File.Exists(J + "/var/local/data/EntryCarPlay/app.disable"),
+            "installed again: the brand the plugin read (MINI) kept, the plugin's guard off file taken away");
         cs = CpInstaller.ReadStatus(u);
-        Check(cs.Installed && cs.Version == "0.0.17" && cs.Oem == "mini" && File.ReadAllText(J + "/opt/entry-carplay/VERSION").Trim() == "0.0.17", "status: " + cs.Summary());
+        Check(cs.Installed && cs.Menu && !cs.MenuOff && cs.Version == "0.1.15" && cs.Oem == "mini" && cs.Summary().Contains("voce Media"), "status: " + cs.Summary());
+        Check(CpInstaller.MenuAfterReboot(u, new[] { "127.0.0.1" }) && Directory.Exists(pd), "after the reboot: iDrive up and steady for 30 s, the Media row kept");
+        // iDrive not coming back: the row taken away over SSH, the unit rebooted (11 01 over diagnostics), CarPlay kept
+        System.Diagnostics.Process.Start("pkill", "-x HmiMain3D")!.WaitForExit();
+        File.Delete(J + "/sim/calls.log");
+        var fake13 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("python3", "/home/claude/entry-plus/tests/fake_hsfz.py ok") { RedirectStandardOutput = true })!;
+        fake13.StandardOutput.ReadLine();
+        bool up;
+        try
+        {
+            up = CpInstaller.MenuAfterReboot(u, new[] { "127.0.0.1" });
+        }
+        finally
+        {
+            fake13.Kill();
+            fake13.WaitForExit();
+            System.Diagnostics.Process.Start("sh", "-c \"cp /bin/sleep /tmp/HmiMain3D; (setsid /tmp/HmiMain3D 100000 >/dev/null 2>&1 &)\"")!.WaitForExit();
+        }
+        Check(!up && !Directory.Exists(pd) && File.Exists(J + "/opt/entry-carplay/entry_carplay") && File.ReadAllText("/tmp/fake_hsfz_seen.txt").Contains("ok 11 01")
+            && Sim("rootstate").Trim() == "ro", "iDrive not up within 2 min: the Media row taken away, CarPlay kept, the unit rebooted, / read-only");
+        CpInstaller.Install(u, ca);
+        u.CleanStage();
         CpInstaller.Remove(u);
         Check(!Directory.Exists(J + "/opt/entry-carplay") && !File.Exists(J + "/etc/systemd/system/entry-carplay.service")
             && !File.Exists(J + "/etc/systemd/system/multi-user.target.wants/entry-carplay.service") && !Directory.Exists(J + "/var/local/data/EntryCarPlay")
-            && Sim("rootstate").Trim() == "ro", "removed, / read-only");
-        Check(!CpInstaller.ReadStatus(u).Installed && !CpInstaller.ReadStatus(u).Partly, "status after removal: not installed");
+            && !Directory.Exists(pd) && Sim("rootstate").Trim() == "ro", "removed with its Media row, / read-only");
+        Check(!CpInstaller.ReadStatus(u).Installed && !CpInstaller.ReadStatus(u).Partly && !CpInstaller.ReadStatus(u).Menu, "status after removal: not installed");
 
-        Console.WriteLine("== 14 original Android Auto icon in the Media menu");
+        Console.WriteLine("== 14 DeathWalkeR's colour Android Auto icon in the Media menu");
         var v100 = Rel("v1.0.0", false, "789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa", "");
         v100.Assets[0].Size = 1044480;
         AaArchive a100 = AaInstaller.DownloadRelease(v100);
         AaArchive p100 = AaIcon.Apply(a100);
         byte[] ours = p100.Files[AaIcon.ImagesPath];
-        byte[] py = File.ReadAllBytes("/home/claude/aa-icon-work/EntryAad_ALL_Images-aa-icon.zip");
+        byte[] py = File.ReadAllBytes("/home/claude/aa-icon-work/EntryAad_ALL_Images-aa-icon-colour.zip");
         Check(SameZip(ours, py), "images zip as make_db.py writes it, the same members and bytes as the reference made with Python");
         Check(p100.Files.Where(f => f.Key != AaIcon.ImagesPath).All(f => a100.Files[f.Key].SequenceEqual(f.Value)) && p100.Files.Count == a100.Files.Count,
             "every other file of the release unchanged");

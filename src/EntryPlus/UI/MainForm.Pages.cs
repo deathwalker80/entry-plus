@@ -27,7 +27,9 @@ namespace EntryPlus.UI
         private Label _lCpInstalled = null!;
         private Button _bInstall = null!;
         private CheckBox _cAaIcon = null!;     // the original Android Auto icon in the Media menu
-        private CheckBox _cMini = null!;       // CarPlay's car icon: MINI (else BMW)
+        private Label _lCpBeta = null!;        // CarPlay is beta; why it is off on a unit with Wi-Fi
+        private bool _cpJustInstalled;         // CarPlay installed or updated since the last reboot
+        private bool _cpMenuCheck;             // ... and the unit rebooted: iDrive checked at the next connection
         private CpStatus? _cpStatus;
         private Label _lInstalled = null!;
         private Label _lBackup = null!;
@@ -204,6 +206,20 @@ namespace EntryPlus.UI
                     }
                 }
                 ReadState();
+                if (_cpMenuCheck && _cpStatus != null && _cpStatus.Menu)
+                {
+                    _cpMenuCheck = false;
+                    if (!CpInstaller.MenuAfterReboot(_unit!, new[] { _unit!.Host, DiagNet.DefaultHost, _disc?.Gateway ?? "" }))
+                    {
+                        _unit!.Dispose();
+                        _unit = null;
+                        _status = null;
+                        _autoRetryAt = DateTime.Now.AddSeconds(60);
+                        throw new StepException(L.T("Dopo il riavvio l'iDrive non restava su: la voce Apple CarPlay e' stata tolta e la testata riavviata (CarPlay resta installato). Mandami il registro.",
+                            "After the reboot iDrive did not stay up: the Apple CarPlay row was taken away and the head unit rebooted (CarPlay stays installed). Send me the log."));
+                    }
+                    ReadState();
+                }
             }, false, !auto);
         }
 
@@ -283,7 +299,7 @@ namespace EntryPlus.UI
             };
             _relNotes = Output();
             _cInstAa = Theme.Check(L.T("Installa Android Auto", "Install Android Auto"), true);
-            _cAaIcon = Theme.Check(L.T("Icona originale nel menu Media", "Original icon in the Media menu"), true);
+            _cAaIcon = Theme.Check(L.T("Icona a colori nel menu Media", "Colour icon in the Media menu"), true);
             _lInstalled = Theme.Label("", Theme.Bold);
             Control aa = Grid(
                 (Theme.Label(L.T("ANDROID AUTO  ·  Jiraiya43/EntryNav2-Android-Auto", "ANDROID AUTO  ·  Jiraiya43/EntryNav2-Android-Auto"), Theme.Bold, Theme.Accent), 0),
@@ -303,12 +319,14 @@ namespace EntryPlus.UI
             };
             _cpNotes = Output();
             _cInstCp = Theme.Check(L.T("Installa CarPlay", "Install CarPlay"), true);
-            _cMini = Theme.Check(L.T("Auto MINI (icona MINI; altrimenti BMW)", "MINI car (MINI icon; otherwise BMW)"), false);
             _lCpInstalled = Theme.Label("", Theme.Bold);
+            _lCpBeta = Theme.Label("", Theme.Small, Theme.Dim);
+            _lCpBeta.MaximumSize = new Size(520, 0);
             Control cp = Grid(
-                (Theme.Label(L.T("CARPLAY VIA CAVO  ·  deathwalker80/entry-carplay", "CARPLAY OVER THE CABLE  ·  deathwalker80/entry-carplay"), Theme.Bold, Theme.Accent), 0),
+                (Theme.Label(L.T("CARPLAY VIA CAVO (BETA)  ·  deathwalker80/entry-carplay", "CARPLAY OVER THE CABLE (BETA)  ·  deathwalker80/entry-carplay"), Theme.Bold, Theme.Accent), 0),
                 (_lCpInstalled, 0),
-                (Row(_cInstCp, _cMini), 0),
+                (_cInstCp, 0),
+                (_lCpBeta, 0),
                 (Theme.Label(L.T("Versione da installare:", "Version to install:"), Theme.Bold, Theme.Dim), 0),
                 (_cpList, 55),
                 (Theme.Label(L.T("Note della versione scelta", "Notes of the chosen version"), Theme.Bold, Theme.Dim), 0),
@@ -367,6 +385,20 @@ namespace EntryPlus.UI
             if (_bInstall == null || _bInstall.IsDisposed)
             {
                 return;
+            }
+            bool wifi = _status != null && _status.HasWlan;
+            if (wifi && _cInstCp.Checked)
+            {
+                _cInstCp.Checked = false;
+            }
+            _cInstCp.Enabled = !wifi;
+            if (_lCpBeta != null && !_lCpBeta.IsDisposed)
+            {
+                _lCpBeta.Text = wifi
+                    ? L.T("Questa testata ha il Wi-Fi: CarPlay (beta) per ora solo sulle EntryEvo senza Wi-Fi (con il Wi-Fi c'e' il CarPlay di fabbrica, attivabile con l'FSC).",
+                        "This head unit has Wi-Fi: CarPlay (beta) for now only on EntryEvo units without Wi-Fi (with Wi-Fi there is the factory CarPlay, enabled with the FSC).")
+                    : L.T("Beta: provato su una EntryEvo BMW da 6.5\" senza Wi-Fi al banco e in una BMW X1 F48; non ancora su una MINI. Marca e schermo letti dalla codifica dell'iDrive.",
+                        "Beta: tried on a 6.5\" BMW EntryEvo without Wi-Fi on a bench and in a BMW X1 F48; not on a MINI yet. Brand and screen read from iDrive's coding.");
             }
             bool aa = _cInstAa.Checked, cp = _cInstCp.Checked;
             string av = SelectedRelease() is GhRelease r ? " " + AaInstaller.TagVersion(r.Tag) : "";
@@ -453,7 +485,7 @@ namespace EntryPlus.UI
                     AaInstaller.RequireEntryEvo(_status!);
                     try
                     {
-                        CpInstaller.Check(_unit!, c, _status!.FreeKb);
+                        CpInstaller.Check(_unit!, c, _status!.FreeKb, _status.HasWlan);
                         InfoFromTask(L.T("CarPlay ", "CarPlay ") + c.Version + L.T(": il chip Apple risponde, si puo' installare.", ": the Apple chip answers, it can be installed."));
                     }
                     finally
@@ -490,7 +522,6 @@ namespace EntryPlus.UI
         private void DoInstallSelected()
         {
             bool aa = _cInstAa.Checked, cp = _cInstCp.Checked, icon = _cAaIcon.Checked;
-            string oem = _cMini.Checked ? "mini" : "bmw";
             GhRelease? rel = SelectedRelease(), crel = SelectedCpRelease();
             if (!Ready(aa, cp, rel, crel))
             {
@@ -506,10 +537,11 @@ namespace EntryPlus.UI
             }
             if (cp)
             {
-                what.Append("• CarPlay ").Append(AaInstaller.TagVersion(crel!.Tag)).Append(crel.Prerelease ? " (pre-release)" : "")
-                    .Append(L.T(", icona ", ", icon ")).Append(oem.ToUpperInvariant()).Append('\n')
-                    .Append(L.T("   prima: controllo del chip Apple (nulla viene scritto); poi /opt/entry-carplay e servizio entry-carplay, rilettura md5\n",
-                        "   first: Apple chip check (nothing written); then /opt/entry-carplay and the entry-carplay service, md5 read-back\n"));
+                what.Append("• CarPlay ").Append(AaInstaller.TagVersion(crel!.Tag)).Append(crel.Prerelease ? " (pre-release)" : "").Append(" (beta)\n")
+                    .Append(L.T("   prima: niente Wi-Fi, nessun altro CarPlay, chip Apple che risponde (nulla viene scritto); poi /opt/entry-carplay, servizio entry-carplay\n"
+                        + "   e voce Apple CarPlay nel menu Media, rilettura md5; dopo il riavvio controllo che l'iDrive resti su, altrimenti tolgo la voce\n",
+                        "   first: no Wi-Fi, no other CarPlay, Apple chip answering (nothing written); then /opt/entry-carplay, the entry-carplay service\n"
+                        + "   and the Apple CarPlay row of the Media menu, md5 read-back; after the reboot I check that iDrive stays up, else I take the row away\n"));
             }
             if (!Confirm(L.T("Installo:\n\n", "Install:\n\n") + what + L.T("\nAlla fine ti chiedo se riavviare la testata. Procedo?", "\nAt the end I ask whether to reboot the head unit. Go on?")))
             {
@@ -527,7 +559,7 @@ namespace EntryPlus.UI
                 }
                 if (c != null)
                 {
-                    CarPlayFlow(c, oem);
+                    CarPlayFlow(c);
                 }
                 AskReboot((a != null && c != null ? L.T("Android Auto e CarPlay installati e riletti", "Android Auto and CarPlay installed and read back")
                         : a != null ? L.T("Android Auto installato e riletto", "Android Auto installed and read back") : L.T("CarPlay installato e riletto", "CarPlay installed and read back"))
@@ -537,15 +569,19 @@ namespace EntryPlus.UI
             });
         }
 
-        /// <summary>CarPlay's check and installation (nothing is written when the check fails).</summary>
-        private void CarPlayFlow(CpArchive c, string oem)
+        /// <summary>
+        /// CarPlay's check and installation (nothing is written when the check fails); the next reboot is followed by the
+        /// check that iDrive stays up with the new Media row.
+        /// </summary>
+        private void CarPlayFlow(CpArchive c)
         {
             ReadState();
             AaInstaller.RequireEntryEvo(_status!);
             try
             {
-                CpInstaller.Check(_unit!, c, _status!.FreeKb);
-                CpInstaller.Install(_unit!, c, oem);
+                CpInstaller.Check(_unit!, c, _status!.FreeKb, _status.HasWlan);
+                CpInstaller.Install(_unit!, c);
+                _cpJustInstalled = true;
             }
             finally
             {
@@ -702,6 +738,8 @@ namespace EntryPlus.UI
         private void RebootNow()
         {
             AaInstaller.Reboot(_unit!, new[] { _unit!.Host, DiagNet.DefaultHost, _disc?.Gateway ?? "" });
+            _cpMenuCheck = _cpJustInstalled;
+            _cpJustInstalled = false;
             _unit!.Dispose();
             _unit = null;
             _status = null;
@@ -1074,15 +1112,14 @@ namespace EntryPlus.UI
                 Warn(L.T("Sulla testata c'e' gia' CarPlay ", "The head unit already has CarPlay ") + v + ".");
                 return;
             }
-            string oem = _cpStatus.Oem == "mini" ? "mini" : "bmw";
-            if (!Confirm(L.T("Aggiorno CarPlay da ", "Update CarPlay from ") + (_cpStatus.Version.Length > 0 ? _cpStatus.Version : "?") + L.T(" a ", " to ") + v
-                + (target.Prerelease ? " (pre-release)" : "") + L.T(", icona ", ", icon ") + oem.ToUpperInvariant() + L.T(". Procedo?", ". Go on?")))
+            if (!Confirm(L.T("Aggiorno CarPlay (beta) da ", "Update CarPlay (beta) from ") + (_cpStatus.Version.Length > 0 ? _cpStatus.Version : "?") + L.T(" a ", " to ") + v
+                + (target.Prerelease ? " (pre-release)" : "") + L.T(". Procedo?", ". Go on?")))
             {
                 return;
             }
             RunTask(L.T("Aggiornamento di CarPlay a ", "Update of CarPlay to ") + v, () =>
             {
-                CarPlayFlow(CpInstaller.DownloadRelease(target), oem);
+                CarPlayFlow(CpInstaller.DownloadRelease(target));
                 AskReboot(L.T("CarPlay aggiornato e riletto: tutti i file OK.\n\nRiavvio adesso la testata?", "CarPlay updated and read back: all files OK.\n\nReboot the head unit now?"));
             });
         }

@@ -24,11 +24,116 @@ namespace EntryPlus.UI
         public static readonly Color Bad = Color.FromArgb(248, 81, 73);
         public static readonly Color Warn = Color.FromArgb(210, 153, 34);
 
-        public static readonly Font Body = new Font("Segoe UI", 9.75f);
-        public static readonly Font Small = new Font("Segoe UI", 9f);
-        public static readonly Font Heading = new Font("Segoe UI Semibold", 14f);
-        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.75f);
-        public static readonly Font Mono = new Font("Consolas", 9.5f);
+        // Fonts and every size in pixels follow the scale of the screen (100%, 125%, 150%...): designed at 100%
+        // (96 dpi) and multiplied by the scale (S()), so text and the room around it grow together. Zoom shrinks
+        // both when the screen is too small for the window (laptop at 125-150%), so everything stays visible
+        // instead of being cut. Init() sets them before the first window.
+        public static Font Body { get; private set; } = new Font("Segoe UI", 9.75f);
+        public static Font Small { get; private set; } = new Font("Segoe UI", 9f);
+        public static Font Heading { get; private set; } = new Font("Segoe UI Semibold", 14f);
+        public static Font Bold { get; private set; } = new Font("Segoe UI Semibold", 9.75f);
+        public static Font Mono { get; private set; } = new Font("Consolas", 9.5f);
+
+        /// <summary>Screen scale in dpi (96 = 100%).</summary>
+        public static float Dpi { get; private set; } = 96f;
+
+        /// <summary>
+        /// Reduction (MinZoom-1) of text and sizes, computed by MainForm.FitToScreen from what every page needs and the
+        /// room the window has on the screen.
+        /// </summary>
+        public static float Zoom { get; private set; } = 1f;
+
+        /// <summary>Smallest zoom: below it the text would be too small to read.</summary>
+        public const float MinZoom = 0.60f;
+
+        /// <summary>Size of the window at 100% when the screen has room for it.</summary>
+        public const int DesignWidth = 1280;
+        public const int DesignHeight = 800;
+
+        private static bool _ready;
+
+        /// <summary>Pixels for a size designed at 100%.</summary>
+        public static int S(int value)
+        {
+            return (int)Math.Round(value * Dpi / 96f * Zoom);
+        }
+
+        public static Size S(int width, int height)
+        {
+            return new Size(S(width), S(height));
+        }
+
+        public static Padding P(int all)
+        {
+            return new Padding(S(all));
+        }
+
+        public static Padding P(int left, int top, int right, int bottom)
+        {
+            return new Padding(S(left), S(top), S(right), S(bottom));
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(Point pt, uint flags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        /// <summary>
+        /// Reads the scale of the primary screen (as it is now, not as it was at sign-in) once, before the first
+        /// window. A change of scale while the program is open needs a restart, as for most programs.
+        /// </summary>
+        public static void Init()
+        {
+            if (_ready)
+            {
+                return;
+            }
+            _ready = true;
+            Dpi = PrimaryDpi();
+            SetZoom(1f);
+        }
+
+        /// <summary>
+        /// Zoom of text and sizes. Fonts in pixels, not points: points are turned into pixels with the scale Windows
+        /// had at sign-in, which is not the one of the screen after a change of scale.
+        /// </summary>
+        public static void SetZoom(float zoom)
+        {
+            Zoom = Math.Max(MinZoom, Math.Min(1f, zoom));
+            float px = Dpi / 96f * Zoom;
+            Body = new Font("Segoe UI", 13f * px, GraphicsUnit.Pixel);
+            Small = new Font("Segoe UI", 12f * px, GraphicsUnit.Pixel);
+            Heading = new Font("Segoe UI Semibold", 18.67f * px, GraphicsUnit.Pixel);
+            Bold = new Font("Segoe UI Semibold", 13f * px, GraphicsUnit.Pixel);
+            Mono = new Font("Consolas", 12.67f * px, GraphicsUnit.Pixel);
+        }
+
+        private static float PrimaryDpi()
+        {
+            try
+            {
+                // MONITOR_DEFAULTTOPRIMARY = 1, MDT_EFFECTIVE_DPI = 0
+                IntPtr mon = MonitorFromPoint(new Point(0, 0), 1);
+                if (mon != IntPtr.Zero && GetDpiForMonitor(mon, 0, out uint x, out uint y) == 0 && y >= 96)
+                {
+                    return y;
+                }
+            }
+            catch (Exception)
+            {
+                // Windows 7/8: shcore missing
+            }
+            try
+            {
+                using Graphics g = Graphics.FromHwnd(IntPtr.Zero);
+                return Math.Max(96f, g.DpiY);
+            }
+            catch (Exception)
+            {
+                return 96f;
+            }
+        }
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -68,9 +173,9 @@ namespace EntryPlus.UI
                 Primary = primary,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(120, 36),
-                Padding = new Padding(14, 2, 14, 2),
-                Margin = new Padding(0, 0, 10, 0),
+                MinimumSize = S(120, 36),
+                Padding = P(14, 2, 14, 2),
+                Margin = P(0, 0, 10, 0),
                 Font = Bold,
             };
         }
@@ -102,7 +207,7 @@ namespace EntryPlus.UI
                 AutoSize = true,
                 Font = font ?? Body,
                 ForeColor = color ?? Text,
-                Margin = new Padding(0, 4, 12, 4),
+                Margin = P(0, 4, 12, 4),
             };
         }
 
@@ -116,7 +221,7 @@ namespace EntryPlus.UI
                 ForeColor = Text,
                 Font = Body,
                 FlatStyle = FlatStyle.Flat,
-                Margin = new Padding(0, 4, 18, 4),
+                Margin = P(0, 4, 18, 4),
             };
         }
 
@@ -130,13 +235,13 @@ namespace EntryPlus.UI
                 ForeColor = Text,
                 Font = Body,
                 FlatStyle = FlatStyle.Flat,
-                Margin = new Padding(0, 4, 18, 4),
+                Margin = P(0, 4, 18, 4),
             };
         }
 
         public static ComboBox Combo()
         {
-            return new ThemedCombo { Width = 220 };
+            return new ThemedCombo { Width = S(220) };
         }
 
         /// <summary>ListView with dark header (owner drawn) and dark scroll bars.</summary>
@@ -161,8 +266,8 @@ namespace EntryPlus.UI
                 e.Graphics.FillRectangle(bg, e.Bounds);
                 using var line = new Pen(Border);
                 e.Graphics.DrawLine(line, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
-                e.Graphics.DrawLine(line, e.Bounds.Right - 1, e.Bounds.Top + 4, e.Bounds.Right - 1, e.Bounds.Bottom - 4);
-                TextRenderer.DrawText(e.Graphics, e.Header?.Text ?? "", Bold, new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height),
+                e.Graphics.DrawLine(line, e.Bounds.Right - 1, e.Bounds.Top + S(4), e.Bounds.Right - 1, e.Bounds.Bottom - S(4));
+                TextRenderer.DrawText(e.Graphics, e.Header?.Text ?? "", Bold, new Rectangle(e.Bounds.X + S(6), e.Bounds.Y, e.Bounds.Width - S(8), e.Bounds.Height),
                     Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             };
             lv.DrawItem += (s, e) =>
@@ -179,7 +284,7 @@ namespace EntryPlus.UI
                 using var bg = new SolidBrush(sel ? Accent : Field);
                 e.Graphics.FillRectangle(bg, e.Bounds);
                 Color fore = sel ? Color.White : (e.Item.ForeColor == Color.Empty ? Text : e.Item.ForeColor);
-                TextRenderer.DrawText(e.Graphics, e.SubItem.Text, Body, new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height),
+                TextRenderer.DrawText(e.Graphics, e.SubItem.Text, Body, new Rectangle(e.Bounds.X + S(6), e.Bounds.Y, e.Bounds.Width - S(8), e.Bounds.Height),
                     fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             };
             // Widths start from the designed ones at every layout: the first column gives up room when the window is
@@ -209,9 +314,9 @@ namespace EntryPlus.UI
                 // Room computed as if the vertical scroll bar were always there (inside Frame the list is wider than what is
                 // seen by exactly that bar, which stays hidden): when the bar appears no horizontal one follows.
                 int fill = lv.Width - SystemInformation.VerticalScrollBarWidth - first - others;
-                if (fill < 80 && lv.Columns.Count > 1)
+                if (fill < S(80) && lv.Columns.Count > 1)
                 {
-                    int newFirst = Math.Max(120, first - (80 - fill));
+                    int newFirst = Math.Max(S(120), first - (S(80) - fill));
                     fill += first - newFirst;
                     first = newFirst;
                 }
@@ -220,7 +325,7 @@ namespace EntryPlus.UI
                     lv.Columns[0].Width = first;
                 }
                 ColumnHeader last = lv.Columns[lv.Columns.Count - 1];
-                int lastWidth = lv.Columns.Count > 1 ? Math.Max(40, fill) : Math.Max(40, lv.Width - SystemInformation.VerticalScrollBarWidth);
+                int lastWidth = lv.Columns.Count > 1 ? Math.Max(S(40), fill) : Math.Max(S(40), lv.Width - SystemInformation.VerticalScrollBarWidth);
                 if (last.Width != lastWidth)
                 {
                     last.Width = lastWidth;

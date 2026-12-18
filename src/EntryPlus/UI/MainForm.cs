@@ -31,6 +31,7 @@ namespace EntryPlus.UI
         private string _currentPage = "connect";
 
         private Panel _host = null!;
+        private SplitContainer _split = null!;
         private LogView _log = null!;
         private StatusTile _stNet = null!;
         private StatusTile _stUnit = null!;
@@ -43,16 +44,24 @@ namespace EntryPlus.UI
 
         public MainForm()
         {
+            Theme.Init();
             _settings = Settings.Load();
             L.English = _settings.Language == "en";
             Text = AppInfo.Name + " " + AppInfo.Version + " by DeathWalkeR";
             BackColor = Theme.Back;
             ForeColor = Theme.Text;
             Font = Theme.Body;
-            MinimumSize = new Size(1100, 760);
-            Rectangle work = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1366, 900);
-            Size = new Size(Math.Max(1100, Math.Min(1560, work.Width * 9 / 10)), Math.Max(760, Math.Min(1040, work.Height * 9 / 10)));
+            // sizes at the screen scale (Theme.S), window never larger than the working area; whether everything
+            // fits is computed once the window is shown (FitToScreen)
+            Rectangle work = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1366, 728);
+            MinimumSize = new Size(Math.Min(Theme.S(1060), work.Width), Math.Min(Theme.S(660), work.Height));
+            Size = new Size(Math.Min(work.Width, Math.Max(Theme.S(Theme.DesignWidth), Math.Min(Theme.S(1560), work.Width * 9 / 10))),
+                Math.Min(work.Height, Math.Max(Theme.S(Theme.DesignHeight) + SystemInformation.CaptionHeight, Math.Min(Theme.S(1040), work.Height * 9 / 10))));
             StartPosition = FormStartPosition.CenterScreen;
+            if (Size.Width >= work.Width || Size.Height >= work.Height)
+            {
+                WindowState = FormWindowState.Maximized;
+            }
             Theme.DarkTitleBar(this);
             try
             {
@@ -67,6 +76,9 @@ namespace EntryPlus.UI
             }
             Log.Line += OnLogLine;
             BuildUi();
+            // the window has its real size only once shown: then every page is measured and, if needed, the
+            // window is maximized and text and sizes reduced until all of it fits (before the online check below)
+            Shown += (s, e) => FitToScreen();
             Log.Write(AppInfo.Name + " " + AppInfo.Version + " avviato. Log completo: " + Log.FilePath);
             StartAutoConnect();
             Shown += (s, e) => RunTask(L.T("Controllo online di Android Auto e di Entry Plus", "Online check of Android Auto and Entry Plus"), () =>
@@ -119,44 +131,47 @@ namespace EntryPlus.UI
                 Padding = new Padding(0),
             };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 74));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 3));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.S(60)));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.S(3)));
+            // state tiles: small title + value on up to two lines, plus the padding of the row
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.S(34) + Theme.Small.Height + Theme.Bold.Height * 2));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
             // header: icon, name, version, author, subtitle and running task, buttons on the right
             var header = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Panel, Margin = new Padding(0) };
             var logo = new PictureBox
             {
-                Size = new Size(50, 50),
-                Location = new Point(18, 12),
+                Size = Theme.S(42, 42),
+                Location = new Point(Theme.S(16), Theme.S(9)),
                 SizeMode = PictureBoxSizeMode.Zoom,
                 Image = AppIconImage(),
             };
             header.Controls.Add(logo);
             var title = Theme.Label(AppInfo.Name, Theme.Heading);
-            title.Location = new Point(78, 11);
+            title.Margin = new Padding(0);
+            title.Location = new Point(Theme.S(68), Theme.S(5));
             header.Controls.Add(title);
             var version = Theme.Label(AppInfo.Version + "  by DeathWalkeR", Theme.Small, Theme.Dim);
-            version.Location = new Point(80, 42);
+            version.Margin = new Padding(0);
+            version.Location = new Point(Theme.S(70), Theme.S(5) + title.PreferredHeight - Theme.S(3));
             header.Controls.Add(version);
-            int textLeft = 78 + Math.Max(title.PreferredWidth, version.PreferredWidth) + 40;
+            int textLeft = Theme.S(68) + Math.Max(title.PreferredWidth, version.PreferredWidth) + Theme.S(36);
             var sub = Theme.Label(L.T("BMW / MINI EntryNav2 (Entry Evo) - Android Auto di Jiraiya43 e CarPlay, via cavo ENET",
                 "BMW / MINI EntryNav2 (Entry Evo) - Jiraiya43's Android Auto and CarPlay, over the ENET cable"), Theme.Small, Theme.Dim);
             sub.AutoSize = false;
             sub.AutoEllipsis = true;
-            sub.Location = new Point(textLeft, 16);
-            sub.Height = 20;
+            sub.Location = new Point(textLeft, Theme.S(10));
+            sub.Height = Theme.Small.Height + Theme.S(4);
             header.Controls.Add(sub);
             _stBusy = Theme.Label("", Theme.Bold, Theme.Accent);
             _stBusy.AutoSize = false;
             _stBusy.AutoEllipsis = true;
-            _stBusy.Location = new Point(textLeft, 40);
-            _stBusy.Height = 22;
+            _stBusy.Location = new Point(textLeft, sub.Bottom + Theme.S(2));
+            _stBusy.Height = Theme.Bold.Height + Theme.S(4);
             _stBusy.Visible = false;
             header.Controls.Add(_stBusy);
             var lang = Theme.Button(L.English ? "Italiano" : "English");
-            lang.MinimumSize = new Size(110, 38);
+            lang.MinimumSize = Theme.S(110, 36);
             lang.Click += (s, e) =>
             {
                 if (_busy)
@@ -169,10 +184,11 @@ namespace EntryPlus.UI
                 var logLines = new List<(string text, Color color)>(_log.Lines);
                 BuildUi();
                 _log.SetLines(logLines);
+                FitToScreen();
             };
             header.Controls.Add(lang);
             var upd = Theme.Button(L.T("Aggiornamenti", "Updates"));
-            upd.MinimumSize = new Size(140, 38);
+            upd.MinimumSize = Theme.S(140, 36);
             upd.Click += (s, e) =>
             {
                 ShowPage("upd");
@@ -182,9 +198,10 @@ namespace EntryPlus.UI
             _actions.Add(upd);
             header.Resize += (s, e) =>
             {
-                lang.Location = new Point(header.Width - lang.Width - 20, 18);
-                upd.Location = new Point(lang.Left - upd.Width - 10, 18);
-                int w = Math.Max(80, upd.Left - textLeft - 20);
+                int top = (header.Height - lang.Height) / 2;
+                lang.Location = new Point(header.Width - lang.Width - Theme.S(18), top);
+                upd.Location = new Point(lang.Left - upd.Width - Theme.S(10), top);
+                int w = Math.Max(Theme.S(80), upd.Left - textLeft - Theme.S(20));
                 sub.Width = w;
                 _stBusy.Width = w;
             };
@@ -200,7 +217,7 @@ namespace EntryPlus.UI
                 ColumnCount = 6,
                 RowCount = 1,
                 BackColor = Theme.Back,
-                Padding = new Padding(18, 14, 8, 12),
+                Padding = Theme.P(18, 8, 8, 8),
                 Margin = new Padding(0),
             };
             state.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14));
@@ -225,13 +242,13 @@ namespace EntryPlus.UI
             root.Controls.Add(state, 0, 2);
 
             // body: page list and page above, complete log below; the divider can be dragged
-            var split = new SplitContainer
+            var split = _split = new SplitContainer
             {
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Horizontal,
                 FixedPanel = FixedPanel.Panel2,
                 BackColor = Theme.Back,
-                SplitterWidth = 8,
+                SplitterWidth = Theme.S(6),
                 Margin = new Padding(0),
             };
             split.Panel1.BackColor = Theme.Back;
@@ -244,7 +261,7 @@ namespace EntryPlus.UI
                 BackColor = Theme.Back,
                 Margin = new Padding(0),
             };
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 272));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.S(236)));
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
@@ -255,7 +272,7 @@ namespace EntryPlus.UI
                 FlowDirection = FlowDirection.TopDown,
                 WrapContents = false,
                 BackColor = Theme.Panel,
-                Padding = new Padding(12, 14, 12, 12),
+                Padding = Theme.P(12, 10, 12, 10),
                 Margin = new Padding(0),
             };
             AddNav(nav, "connect", "1", L.T("Collegamento", "Connection"));
@@ -268,15 +285,15 @@ namespace EntryPlus.UI
             body.Controls.Add(nav, 0, 0);
 
             // page host
-            _host = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Back, Padding = new Padding(26, 14, 26, 6), Margin = new Padding(0) };
+            _host = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Back, Padding = Theme.P(22, 10, 22, 4), Margin = new Padding(0) };
             body.Controls.Add(_host, 1, 0);
             split.Panel1.Controls.Add(body);
 
             // log
-            var logOuter = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Back, Padding = new Padding(18, 0, 18, 14), Margin = new Padding(0) };
-            var logCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 8, 16, 12) };
+            var logOuter = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Back, Padding = Theme.P(18, 0, 18, 10), Margin = new Padding(0) };
+            var logCard = new Card { Dock = DockStyle.Fill, Padding = Theme.P(16, 6, 16, 10) };
             _log = new LogView { Dock = DockStyle.Fill };
-            var logBar = new TableLayoutPanel { Dock = DockStyle.Top, Height = 50, ColumnCount = 2, BackColor = Theme.Panel };
+            var logBar = new TableLayoutPanel { Dock = DockStyle.Top, Height = Theme.S(44), ColumnCount = 2, BackColor = Theme.Panel };
             logBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             logBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var logTitle = Theme.Label(L.T("Log completo", "Complete log"), Theme.Bold, Theme.Dim);
@@ -286,7 +303,7 @@ namespace EntryPlus.UI
             openLog.Click += (s, e) => OpenFolder(AppPaths.Logs);
             var clear = Theme.Button(L.T("Pulisci finestra", "Clear window"));
             clear.Click += (s, e) => _log.ClearLines();
-            var logButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.Panel, Margin = new Padding(0, 4, 0, 0) };
+            var logButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.Panel, Margin = Theme.P(0, 2, 0, 0) };
             logButtons.Controls.Add(openLog);
             logButtons.Controls.Add(clear);
             logBar.Controls.Add(logButtons, 1, 0);
@@ -296,20 +313,9 @@ namespace EntryPlus.UI
             logOuter.Controls.Add(logCard);
             split.Panel2.Controls.Add(logOuter);
             root.Controls.Add(split, 0, 3);
-            // log 210 px high at the start; minimum sizes only once the container is big enough (WinForms refuses
-            // minimum sizes larger than the container)
-            bool placed = false;
-            split.SizeChanged += (s, e) =>
-            {
-                if (placed || split.Height < 380 + 120 + split.SplitterWidth)
-                {
-                    return;
-                }
-                placed = true;
-                split.SplitterDistance = split.Height - 210 - split.SplitterWidth;
-                split.Panel1MinSize = 380;
-                split.Panel2MinSize = 120;
-            };
+            // the log takes what the pages leave (between LogMin and LogStart), the pages never less than they need:
+            // see PlaceSplit, called again whenever the window changes size
+            split.SizeChanged += (s, e) => PlaceSplit();
 
             Controls.Add(root);
 
@@ -344,9 +350,9 @@ namespace EntryPlus.UI
                 Text = text,
                 Number = number,
                 Tag = key,
-                Width = 248,
-                Height = 48,
-                Margin = new Padding(0, 0, 0, 6),
+                Width = Theme.S(212),
+                Height = Theme.S(42),
+                Margin = Theme.P(0, 0, 0, 4),
             };
             b.Click += (s, e) => ShowPage(key);
             nav.Controls.Add(b);
@@ -379,12 +385,12 @@ namespace EntryPlus.UI
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var head = Theme.Label(title, Theme.Heading);
-            head.Margin = new Padding(0, 0, 0, 4);
+            head.Margin = Theme.P(0, 0, 0, 2);
             t.Controls.Add(head, 0, 0);
             var desc = Theme.Label(description, Theme.Body, Theme.Dim);
-            desc.Margin = new Padding(0, 0, 0, 14);
+            desc.Margin = Theme.P(0, 0, 0, 10);
             t.Controls.Add(desc, 0, 1);
-            t.SizeChanged += (s, e) => desc.MaximumSize = new Size(Math.Max(300, t.ClientSize.Width - 10), 0);
+            t.SizeChanged += (s, e) => desc.MaximumSize = new Size(Math.Max(Theme.S(300), t.ClientSize.Width - Theme.S(10)), 0);
             var card = new Card { Dock = DockStyle.Fill, Margin = new Padding(0) };
             Control inner = content is TextBox || content is ListView ? new Frame(content) : content;
             inner.Dock = DockStyle.Fill;
@@ -396,28 +402,35 @@ namespace EntryPlus.UI
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = true,
-                Padding = new Padding(0, 14, 0, 4),
+                Padding = Theme.P(0, 10, 0, 2),
                 Margin = new Padding(0),
                 BackColor = Theme.Back,
             };
             foreach (Button b in actions)
             {
-                b.Margin = new Padding(0, 0, 12, 10);
+                b.Margin = Theme.P(0, 0, 10, 6);
                 bar.Controls.Add(b);
                 _actions.Add(b);
             }
             t.Controls.Add(bar, 0, 3);
             var p = new Panel { Dock = DockStyle.Fill };
             p.Controls.Add(t);
+            // height the page needs at a given width: title, description wrapped at that width, the card with the
+            // least room of its content, the buttons (wrapped too); used by FitToScreen
+            p.Tag = new Func<int, int>(w =>
+                head.GetPreferredSize(Size.Empty).Height + head.Margin.Vertical
+                + TextHeight(description, Theme.Body, w - Theme.S(10)) + desc.Margin.Vertical
+                + card.Padding.Vertical + MinHeight(inner, w - card.Padding.Horizontal)
+                + bar.GetPreferredSize(new Size(w, 0)).Height);
             return p;
         }
 
         private static FlowLayoutPanel Row(params Control[] controls)
         {
-            var f = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 8), Dock = DockStyle.Top };
+            var f = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Theme.P(0, 2, 0, 6), Dock = DockStyle.Top };
             foreach (Control c in controls)
             {
-                f.Controls.Add(c is TextBox ? new Frame(c) { Margin = new Padding(0, 0, 12, 0) } : c);
+                f.Controls.Add(c is TextBox ? new Frame(c) { Margin = Theme.P(0, 0, 12, 0) } : c);
             }
             return f;
         }
@@ -590,21 +603,23 @@ namespace EntryPlus.UI
                 StartPosition = FormStartPosition.CenterParent,
                 MinimizeBox = false,
                 MaximizeBox = false,
-                ClientSize = new Size(640, 330),
             };
             Theme.DarkTitleBar(f);
+            // laid out from the measured text: nothing overlaps at any screen scale
             var msg = Theme.Label(text + "\n\n" + L.T("Per confermare scrivi: ", "To confirm type: ") + word);
-            msg.MaximumSize = new Size(600, 0);
-            msg.Location = new Point(20, 18);
+            msg.MaximumSize = new Size(Theme.S(600), 0);
+            msg.Location = new Point(Theme.S(20), Theme.S(18));
+            Size msgSize = msg.GetPreferredSize(new Size(Theme.S(600), 0));
             var box = Theme.TextBox();
-            box.Width = 220;
-            var boxFrame = new Frame(box) { Location = new Point(20, 226) };
+            box.Width = Theme.S(220);
+            var boxFrame = new Frame(box) { Location = new Point(Theme.S(20), msg.Top + msgSize.Height + Theme.S(14)) };
             var ok = Theme.Button(L.T("Conferma", "Confirm"), true);
-            ok.Location = new Point(20, 275);
+            ok.Location = new Point(Theme.S(20), boxFrame.Bottom + Theme.S(16));
             ok.DialogResult = DialogResult.OK;
             var no = Theme.Button(L.T("Annulla", "Cancel"));
-            no.Location = new Point(160, 275);
+            no.Location = new Point(ok.Left + Math.Max(ok.PreferredSize.Width, ok.MinimumSize.Width) + Theme.S(12), ok.Top);
             no.DialogResult = DialogResult.Cancel;
+            f.ClientSize = new Size(Theme.S(640), ok.Top + Math.Max(ok.PreferredSize.Height, ok.MinimumSize.Height) + Theme.S(18));
             f.Controls.AddRange(new Control[] { msg, boxFrame, ok, no });
             f.AcceptButton = ok;
             f.CancelButton = no;

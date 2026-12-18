@@ -18,12 +18,10 @@ namespace EntryPlus.UI
 
         // install
         private ListView _relList = null!;
-        private TextBox _relNotes = null!;
         private CheckBox _cPre = null!;
         private CheckBox _cInstAa = null!;     // what the install button puts on the unit: Android Auto, CarPlay or both
         private CheckBox _cInstCp = null!;
         private ListView _cpList = null!;
-        private TextBox _cpNotes = null!;
         private Label _lCpInstalled = null!;
         private Button _bInstall = null!;
         private CheckBox _cAaIcon = null!;     // the original Android Auto icon in the Media menu
@@ -65,6 +63,7 @@ namespace EntryPlus.UI
         {
             var t = new TableLayoutPanel { ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.Panel };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            var placed = new GridRows();
             for (int i = 0; i < rows.Length; i++)
             {
                 t.RowStyles.Add(rows[i].share <= 0 ? new RowStyle(SizeType.AutoSize) : new RowStyle(SizeType.Percent, rows[i].share));
@@ -72,10 +71,12 @@ namespace EntryPlus.UI
                 c.Dock = DockStyle.Fill;
                 if (c is Frame)
                 {
-                    c.Margin = new Padding(0, 2, 0, 8);
+                    c.Margin = Theme.P(0, 2, 0, 6);
                 }
                 t.Controls.Add(c, 0, i);
+                placed.Add((c, rows[i].share));
             }
+            t.Tag = placed;
             return t;
         }
 
@@ -91,7 +92,7 @@ namespace EntryPlus.UI
         {
             Label l = Theme.Label(text, Theme.Bold, Theme.Dim);
             l.Anchor = AnchorStyles.Left;
-            l.Margin = new Padding(0, 0, 18, 8);
+            l.Margin = Theme.P(0, 0, 18, 6);
             return l;
         }
 
@@ -113,10 +114,10 @@ namespace EntryPlus.UI
         private Panel PageConnect()
         {
             _tHost = Theme.TextBox();
-            _tHost.Width = 220;
+            _tHost.Width = Theme.S(220);
             _tHost.Text = _settings.Host.Length > 0 ? _settings.Host : DiagNet.DefaultHost;
             _tPassword = Theme.TextBox();
-            _tPassword.Width = 220;
+            _tPassword.Width = Theme.S(220);
             _tPassword.UseSystemPasswordChar = true;
             _tPassword.Text = _password.Length > 0 ? _password : EntryUnit.DefaultPassword;
             _connectInfo = Output();
@@ -292,12 +293,7 @@ namespace EntryPlus.UI
 
             // left: Android Auto (Jiraiya43)
             _relList = ReleaseList();
-            _relList.SelectedIndexChanged += (s, e) =>
-            {
-                _relNotes.Text = Notes(SelectedRelease());
-                UpdateInstallButton();
-            };
-            _relNotes = Output();
+            _relList.SelectedIndexChanged += (s, e) => UpdateInstallButton();
             _cInstAa = Theme.Check(L.T("Installa Android Auto", "Install Android Auto"), true);
             _cAaIcon = Theme.Check(L.T("Icona a colori nel menu Media", "Colour icon in the Media menu"), true);
             _lInstalled = Theme.Label("", Theme.Bold);
@@ -305,43 +301,35 @@ namespace EntryPlus.UI
                 (Theme.Label(L.T("ANDROID AUTO  ·  Jiraiya43/EntryNav2-Android-Auto", "ANDROID AUTO  ·  Jiraiya43/EntryNav2-Android-Auto"), Theme.Bold, Theme.Accent), 0),
                 (_lInstalled, 0),
                 (Row(_cInstAa, _cAaIcon), 0),
-                (Theme.Label(L.T("Versione da installare:", "Version to install:"), Theme.Bold, Theme.Dim), 0),
-                (_relList, 55),
-                (Theme.Label(L.T("Note della versione scelta", "Notes of the chosen version"), Theme.Bold, Theme.Dim), 0),
-                (_relNotes, 45));
+                (VersionRow(() => SelectedRelease(), "Android Auto"), 0),
+                (_relList, 100));
 
             // right: CarPlay (DeathWalkeR)
             _cpList = ReleaseList();
-            _cpList.SelectedIndexChanged += (s, e) =>
-            {
-                _cpNotes.Text = Notes(SelectedCpRelease());
-                UpdateInstallButton();
-            };
-            _cpNotes = Output();
+            _cpList.SelectedIndexChanged += (s, e) => UpdateInstallButton();
             _cInstCp = Theme.Check(L.T("Installa CarPlay", "Install CarPlay"), true);
             _lCpInstalled = Theme.Label("", Theme.Bold);
             _lCpBeta = Theme.Label("", Theme.Small, Theme.Dim);
-            _lCpBeta.MaximumSize = new Size(520, 0);
+            _lCpBeta.MaximumSize = new Size(Theme.S(560), 0);
             Control cp = Grid(
                 (Theme.Label(L.T("CARPLAY VIA CAVO (BETA)  ·  deathwalker80/entry-carplay", "CARPLAY OVER THE CABLE (BETA)  ·  deathwalker80/entry-carplay"), Theme.Bold, Theme.Accent), 0),
                 (_lCpInstalled, 0),
                 (_cInstCp, 0),
                 (_lCpBeta, 0),
-                (Theme.Label(L.T("Versione da installare:", "Version to install:"), Theme.Bold, Theme.Dim), 0),
-                (_cpList, 55),
-                (Theme.Label(L.T("Note della versione scelta", "Notes of the chosen version"), Theme.Bold, Theme.Dim), 0),
-                (_cpNotes, 45));
+                (VersionRow(() => SelectedCpRelease(), "CarPlay"), 0),
+                (_cpList, 100));
 
             var cols = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = Theme.Panel, Margin = new Padding(0) };
             cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             cols.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             aa.Dock = DockStyle.Fill;
-            aa.Margin = new Padding(0, 0, 14, 0);
+            aa.Margin = Theme.P(0, 0, 14, 0);
             cp.Dock = DockStyle.Fill;
-            cp.Margin = new Padding(14, 0, 0, 0);
+            cp.Margin = Theme.P(14, 0, 0, 0);
             cols.Controls.Add(aa, 0, 0);
             cols.Controls.Add(cp, 1, 0);
+            cols.Tag = new Columns(aa, cp);
             _cInstAa.CheckedChanged += (s, e) => UpdateInstallButton();
             _cInstCp.CheckedChanged += (s, e) => UpdateInstallButton();
 
@@ -367,11 +355,76 @@ namespace EntryPlus.UI
         private static ListView ReleaseList()
         {
             ListView l = Theme.List();
-            l.Columns.Add(L.T("Versione", "Version"), 130);
-            l.Columns.Add(L.T("Tipo", "Type"), 100);
-            l.Columns.Add(L.T("Data (UTC)", "Date (UTC)"), 135);
-            l.Columns.Add(L.T("Dimensione", "Size"), 90);
+            l.Columns.Add(L.T("Versione", "Version"), Theme.S(120));
+            l.Columns.Add(L.T("Tipo", "Type"), Theme.S(96));
+            l.Columns.Add(L.T("Data (UTC)", "Date (UTC)"), Theme.S(132));
+            l.Columns.Add(L.T("Dimensione", "Size"), Theme.S(86));
             return l;
+        }
+
+        /// <summary>
+        /// "Version to install:" with the "Notes" button beside it: the notes of the chosen version open in their own
+        /// window, so the list keeps the room of the column.
+        /// </summary>
+        private Control VersionRow(Func<GhRelease?> selected, string what)
+        {
+            var notes = Theme.Button(L.T("Note della versione", "Version notes"));
+            notes.MinimumSize = Theme.S(0, 30);
+            notes.Margin = Theme.P(6, 0, 0, 0);
+            notes.Click += (s, e) => ShowNotes(what, selected());
+            var label = Theme.Label(L.T("Versione da installare:", "Version to install:"), Theme.Bold, Theme.Dim);
+            label.Anchor = AnchorStyles.Left;
+            var row = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, AutoSize = true, BackColor = Theme.Panel, Margin = Theme.P(0, 2, 0, 4) };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            row.Controls.Add(label, 0, 0);
+            row.Controls.Add(notes, 1, 0);
+            return row;
+        }
+
+        /// <summary>Notes of a version in a window of the theme, sized on the screen, closed with Esc or the button.</summary>
+        private void ShowNotes(string what, GhRelease? r)
+        {
+            if (r == null)
+            {
+                MessageBox.Show(this, L.T("Scegli prima una versione nell'elenco.", "Choose a version in the list first."), AppInfo.Name,
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            Rectangle work = Screen.FromControl(this).WorkingArea;
+            using var f = new Form
+            {
+                Text = what + " " + r.Tag + " - " + L.T("note della versione", "version notes"),
+                BackColor = Theme.Back,
+                ForeColor = Theme.Text,
+                Font = Theme.Body,
+                StartPosition = FormStartPosition.CenterParent,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                Size = new Size(Math.Min(Theme.S(820), work.Width * 9 / 10), Math.Min(Theme.S(560), work.Height * 9 / 10)),
+                MinimumSize = Theme.S(420, 260),
+                Padding = Theme.P(16, 14, 16, 12),
+            };
+            Theme.DarkTitleBar(f);
+            TextBox text = Output();
+            text.Text = Notes(r);
+            var frame = new Frame(text) { Dock = DockStyle.Fill };
+            var close = Theme.Button(L.T("Chiudi", "Close"), true);
+            close.DialogResult = DialogResult.Cancel;
+            var bar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                AutoSize = true,
+                FlowDirection = FlowDirection.RightToLeft,
+                Padding = Theme.P(0, 10, 0, 0),
+                BackColor = Theme.Back,
+            };
+            close.Margin = new Padding(0);
+            bar.Controls.Add(close);
+            f.Controls.Add(frame);
+            f.Controls.Add(bar);
+            f.CancelButton = close;
+            f.ShowDialog(this);
         }
 
         private static string Notes(GhRelease? r)
@@ -768,13 +821,13 @@ namespace EntryPlus.UI
             int row = 0;
             for (int i = 0; i < items.Length; i++)
             {
-                var cell = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 18, 10), BackColor = Theme.Panel };
+                var cell = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Margin = Theme.P(0, 0, 18, 8), BackColor = Theme.Panel };
                 CheckBox cb = Theme.Check(L.T(items[i].it, items[i].en), false);
                 cb.Font = Theme.Bold;
                 cb.Enabled = false;
                 Label d = Theme.Label(L.T(items[i].dit, items[i].den) + "  (" + items[i].flag + ")", Theme.Small, Theme.Dim);
-                d.Margin = new Padding(20, 0, 0, 0);
-                d.MaximumSize = new Size(420, 0);
+                d.Margin = Theme.P(20, 0, 0, 0);
+                d.MaximumSize = new Size(Theme.S(420), 0);
                 cell.Controls.Add(cb);
                 cell.Controls.Add(d);
                 grid.Controls.Add(cell, i % 2, row);
@@ -785,10 +838,10 @@ namespace EntryPlus.UI
                 _flagBoxes[items[i].flag] = cb;
             }
             _tModel = Theme.TextBox();
-            _tModel.Width = 200;
+            _tModel.Width = Theme.S(200);
             _tModel.MaxLength = 24;
             _tYear = Theme.TextBox();
-            _tYear.Width = 80;
+            _tYear.Width = Theme.S(80);
             _tYear.MaxLength = 4;
             _lGuard = Theme.Label("", Theme.Body, Theme.Dim);
             var vehicle = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, BackColor = Theme.Panel, Dock = DockStyle.Top };
@@ -905,7 +958,7 @@ namespace EntryPlus.UI
                 "Android Auto logs (MAINTENANCE.md): without the maintenance file nothing is written. For a problem: switch the logs on, reproduce it in the car, create the ZIP, then switch them off and clear them. " +
                 "The ZIP (read only) holds: /etc/version, uname, df, mounts, processes, listings and md5 of /opt/aa and the plugin, /var/local/data/AA, network, dmesg, app.log, app.old.log, entry-aa-service.log, app-guard, vehicle, usb and the complete log of this app."),
                 Theme.Body, Theme.Dim);
-            notes.MaximumSize = new Size(880, 0);
+            notes.MaximumSize = new Size(Theme.S(880), 0);
             Control content = Grid((notes, 0), (_lDiag, 0), (new Panel { BackColor = Theme.Panel }, 100));
             return Page(L.T("Diagnostica", "Diagnostics"),
                 L.T("ZIP salvato in Documenti\\Entry-Plus, da allegare per intero alle segnalazioni (issue di Jiraiya43).",
@@ -934,7 +987,7 @@ namespace EntryPlus.UI
                 "Removal (INSTALLATION.md, \"Désinstaller\"): stop Android Auto from its menu first; / writable only to remove /opt/aa and the EntryAad plugin, then read-only again. " +
                 "The Plugins folder is removed only if Entry Plus created it and it is empty. CarPlay: service stopped (it gives the iPhone back to the unit), then / writable only to remove /opt/entry-carplay and the service; its data are removed too. A reboot is needed at the end."),
                 Theme.Body, Theme.Dim);
-            notes.MaximumSize = new Size(880, 0);
+            notes.MaximumSize = new Size(Theme.S(880), 0);
             _cRemAa = Theme.Check("Android Auto", true);
             _cRemCp = Theme.Check("CarPlay", true);
             Control content = Grid((notes, 0), (Row(FormLabel(L.T("Cosa togliere:", "What to remove:")), _cRemAa, _cRemCp), 0), (Row(_cPurge), 0),
@@ -1129,13 +1182,13 @@ namespace EntryPlus.UI
         private Panel PageBench()
         {
             _tBenchHsfz = Theme.TextBox();
-            _tBenchHsfz.Width = 220;
+            _tBenchHsfz.Width = Theme.S(220);
             _tBenchHsfz.Text = "";
             _tBenchTarget = Theme.TextBox();
-            _tBenchTarget.Width = 60;
+            _tBenchTarget.Width = Theme.S(60);
             _tBenchTarget.Text = "63";
             _tBenchIp = Theme.TextBox();
-            _tBenchIp.Width = 220;
+            _tBenchIp.Width = Theme.S(220);
             _tBenchIp.Text = DiagNet.DefaultHost;
             _benchOut = Output();
 
@@ -1161,7 +1214,7 @@ namespace EntryPlus.UI
                 "Opening SSH: COMING. On EntryNav2 opening (31 01 A0 B0) needs security access with a key Entry Plus does not have: " +
                 "for now Entry Plus cannot open SSH, so after closing it cannot open it again."),
                 Theme.Body, Theme.Dim);
-            notes.MaximumSize = new Size(880, 0);
+            notes.MaximumSize = new Size(Theme.S(880), 0);
 
             Control content = Grid((form, 0), (notes, 0), (Theme.Label(L.T("Esito", "Result"), Theme.Bold, Theme.Dim), 0), (_benchOut, 100));
             var open = Theme.Button(L.T("Apri SSH (in arrivo)", "Open SSH (coming)"));
@@ -1178,7 +1231,7 @@ namespace EntryPlus.UI
             {
                 if (c is FlowLayoutPanel bar)
                 {
-                    open.Margin = new Padding(0, 0, 12, 10);
+                    open.Margin = Theme.P(0, 0, 10, 6);
                     bar.Controls.Add(open);
                     bar.Controls.SetChildIndex(open, 1);
                 }

@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pictures of Entry Plus at other screen scales, without changing the scale of the screen: the window is built with
+    the scale and the room of the chosen screen (Theme.Init(dpi), MainForm.FitClient), out of sight, and every page is
+    drawn to a PNG. Same sources as Entry Plus, only Program.cs is this one.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <RootNamespace>EntryPlus</RootNamespace>
+    <AssemblyName>Entry-Plus-Shots</AssemblyName>
+    <Version>1.0.6</Version>
+    <InformationalVersion>1.0.6</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>en;it</SatelliteResourceLanguages>
+    <ModuleDir>$(MSBuildThisFileDirectory)..\..\src\EntryPlus\</ModuleDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ModuleDir)**\*.cs" Exclude="$(ModuleDir)Program.cs;$(ModuleDir)obj\**;$(ModuleDir)bin\**" />
+    <Compile Include="Program.cs" />
+    <EmbeddedResource Include="$(ModuleDir)Assets\EntryPlus.png" LogicalName="EntryPlus.png" />
+    <EmbeddedResource Include="$(ModuleDir)Assets\aa_row_icon_63x54.png" LogicalName="aa_row_icon_63x54.png" />
+    <EmbeddedResource Include="$(ModuleDir)Assets\aa_content_preview_549x484.png" LogicalName="aa_content_preview_549x484.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2024.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-mggc-4xg6-vcxf" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-q939-rpr3-3284" />
+  </ItemGroup>
+
+</Project>

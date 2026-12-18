@@ -85,13 +85,35 @@ namespace EntryPlus.UI
         /// </summary>
         public static void Init()
         {
+            Init(0f);
+        }
+
+        /// <summary>As Init(); a dpi above 0 replaces the one of the screen (pictures of the window at other scales).</summary>
+        public static void Init(float dpi)
+        {
             if (_ready)
             {
                 return;
             }
             _ready = true;
-            Dpi = PrimaryDpi();
+            Dpi = dpi > 0f ? dpi : PrimaryDpi();
             SetZoom(1f);
+        }
+
+        /// <summary>Width of the native vertical scroll bar at the scale of the screen (hidden under the themed one).</summary>
+        public static int ScrollBarWidth
+        {
+            get
+            {
+                try
+                {
+                    return SystemInformation.GetVerticalScrollBarWidthForDpi((int)Dpi);
+                }
+                catch (Exception)
+                {
+                    return SystemInformation.VerticalScrollBarWidth;
+                }
+            }
         }
 
         /// <summary>
@@ -313,7 +335,7 @@ namespace EntryPlus.UI
                 }
                 // Room computed as if the vertical scroll bar were always there (inside Frame the list is wider than what is
                 // seen by exactly that bar, which stays hidden): when the bar appears no horizontal one follows.
-                int fill = lv.Width - SystemInformation.VerticalScrollBarWidth - first - others;
+                int fill = lv.Width - ScrollBarWidth - first - others;
                 if (fill < S(80) && lv.Columns.Count > 1)
                 {
                     int newFirst = Math.Max(S(120), first - (S(80) - fill));
@@ -325,7 +347,7 @@ namespace EntryPlus.UI
                     lv.Columns[0].Width = first;
                 }
                 ColumnHeader last = lv.Columns[lv.Columns.Count - 1];
-                int lastWidth = lv.Columns.Count > 1 ? Math.Max(S(40), fill) : Math.Max(S(40), lv.Width - SystemInformation.VerticalScrollBarWidth);
+                int lastWidth = lv.Columns.Count > 1 ? Math.Max(S(40), fill) : Math.Max(S(40), lv.Width - ScrollBarWidth);
                 if (last.Width != lastWidth)
                 {
                     last.Width = lastWidth;

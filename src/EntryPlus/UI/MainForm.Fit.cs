@@ -44,6 +44,12 @@ namespace EntryPlus.UI
 
         private int _pageAreaMin;
 
+        /// <summary>
+        /// Only for pictures of the window (tools/Shots): the room of a given screen, used instead of the real one;
+        /// the window keeps the size it was given.
+        /// </summary>
+        internal static Size? FitClient { get; set; }
+
         private static int TextHeight(string text, Font font, int width)
         {
             return TextRenderer.MeasureText(text, font, new Size(Math.Max(1, width), int.MaxValue),
@@ -99,7 +105,7 @@ namespace EntryPlus.UI
         /// <summary>Least width of the pages: page 2 holds two version lists side by side with all their columns.</summary>
         private int PageAreaMinWidth()
         {
-            int list = Theme.S(120 + 96 + 132 + 86) + SystemInformation.VerticalScrollBarWidth + Theme.S(4);
+            int list = Theme.S(120 + 96 + 132 + 86) + Theme.ScrollBarWidth + Theme.S(4);
             int cols = 2 * list + Theme.S(28);
             return cols + Theme.P(16, 14, 16, 14).Horizontal + _host.Padding.Horizontal;
         }
@@ -139,7 +145,7 @@ namespace EntryPlus.UI
                 {
                     break;
                 }
-                if (WindowState != FormWindowState.Maximized)
+                if (WindowState != FormWindowState.Maximized && FitClient == null)
                 {
                     // first the whole screen, then smaller text
                     int frameW = Width - ClientSize.Width;
@@ -169,7 +175,10 @@ namespace EntryPlus.UI
             _pageAreaMin = PageAreaMinHeight();
             int minH = TopHeight() + _pageAreaMin + _split.SplitterWidth + Theme.S(LogMin) + (Height - ClientSize.Height);
             int minW = Theme.S(236) + PageAreaMinWidth() + (Width - ClientSize.Width);
-            MinimumSize = new Size(Math.Min(minW, work.Width), Math.Min(minH, work.Height));
+            if (FitClient == null)
+            {
+                MinimumSize = new Size(Math.Min(minW, work.Width), Math.Min(minH, work.Height));
+            }
             PlaceSplit();
             Log.Write("Schermo: scala " + Math.Round(Theme.Dpi / 96f * 100) + "%, riduzione " + Math.Round(Theme.Zoom * 100)
                 + "%, finestra " + ClientSize.Width + "x" + ClientSize.Height + ", necessario " + minW + "x" + minH + ".");

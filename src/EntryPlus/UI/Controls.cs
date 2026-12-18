@@ -342,7 +342,7 @@ namespace EntryPlus.UI
                 return;
             }
             // wider than the visible area by the width of the native scroll bar, which stays hidden on the right
-            _inner.Bounds = new Rectangle(0, 0, _clip.ClientSize.Width + SystemInformation.VerticalScrollBarWidth, _clip.ClientSize.Height);
+            _inner.Bounds = new Rectangle(0, 0, _clip.ClientSize.Width + Theme.ScrollBarWidth, _clip.ClientSize.Height);
             _bar?.Sync();
         }
 

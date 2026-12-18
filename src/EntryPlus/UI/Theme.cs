@@ -269,7 +269,7 @@ namespace EntryPlus.UI
         /// <summary>ListView with dark header (owner drawn) and dark scroll bars.</summary>
         public static ListView List()
         {
-            var lv = new ListView
+            var lv = new ThemedListView
             {
                 View = View.Details,
                 FullRowSelect = true,

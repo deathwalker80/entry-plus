@@ -36,6 +36,9 @@
     <EmbeddedResource Include="$(ModuleDir)Assets\EntryPlus.png" LogicalName="EntryPlus.png" />
     <EmbeddedResource Include="$(ModuleDir)Assets\aa_row_icon_63x54.png" LogicalName="aa_row_icon_63x54.png" />
     <EmbeddedResource Include="$(ModuleDir)Assets\aa_content_preview_549x484.png" LogicalName="aa_content_preview_549x484.png" />
+    <!-- the two release lists as GitHub gave them (not asked online: the pictures do not depend on GitHub's limits) -->
+    <EmbeddedResource Include="data\aa.json" LogicalName="aa.json" />
+    <EmbeddedResource Include="data\cp.json" LogicalName="cp.json" />
   </ItemGroup>
 
   <ItemGroup>

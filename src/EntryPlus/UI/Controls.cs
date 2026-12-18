@@ -737,6 +737,36 @@ namespace EntryPlus.UI
         }
     }
 
+    /// <summary>
+    /// List of the version tables: the native horizontal scroll bar never appears (the columns are fitted to the width
+    /// by Theme.List; without this, an empty list could show it white at the bottom). The vertical one is hidden by Frame.
+    /// </summary>
+    public sealed class ThemedListView : ListView
+    {
+        private const int WmNcCalcSize = 0x0083;
+        private const int GwlStyle = -16;
+        private const int WsHScroll = 0x00100000;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+        private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WmNcCalcSize && IsHandleCreated)
+            {
+                long style = (long)GetWindowLongPtr(Handle, GwlStyle);
+                if ((style & WsHScroll) != 0)
+                {
+                    SetWindowLongPtr(Handle, GwlStyle, (IntPtr)(style & ~WsHScroll));
+                }
+            }
+            base.WndProc(ref m);
+        }
+    }
+
     /// <summary>Drop-down list in the theme: box, arrow and the opened list drawn in the app colours.</summary>
     public sealed class ThemedCombo : ComboBox
     {

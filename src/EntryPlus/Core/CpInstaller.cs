@@ -16,6 +16,7 @@ namespace EntryPlus.Core
         public bool Active { get; set; }
         public bool Menu { get; set; }        // the "Apple CarPlay" row of the Media menu (iDrive plugin EntryCarPlayDW)
         public bool MenuOff { get; set; }     // its crash guard turned it off (app.disable)
+        public bool Hud { get; set; }         // the HUD arrows on: their program there and the file hud
         public string Version { get; set; } = "";
         public string Oem { get; set; } = "";
 
@@ -28,6 +29,7 @@ namespace EntryPlus.Core
             return (Version.Length > 0 ? Version : L.T("versione non indicata", "version not given")) + (Active ? L.T(", acceso", ", running") : L.T(", spento", ", stopped"))
                 + (Menu ? (MenuOff ? L.T(", voce Media spenta dalla sua guardia", ", Media row off by its guard") : L.T(", voce Media", ", Media row"))
                     : L.T(", senza voce Media", ", no Media row"))
+                + (Hud ? L.T(", frecce HUD", ", HUD arrows") : "")
                 + (Oem.Length > 0 ? L.T(", marca ", ", brand ") + Oem.ToUpperInvariant() : "");
         }
     }
@@ -37,6 +39,8 @@ namespace EntryPlus.Core
     /// the program, its supervisor and service, the iDrive plugin of the Media menu's "Apple CarPlay" row, at the paths
     /// they take on the head unit, MD5SUMS of them, VERSION, licences and notices. Checked on the PC before anything
     /// reaches the car: layout, MD5SUMS, the receiver and the plugin ARM 32-bit ELF, nothing else on the unit's paths.
+    /// From 0.1.17 also the HUD arrows' program (a separate program, PolyForm Noncommercial, NOTICE-HUD.md), checked the
+    /// same way when it is there; it runs only with the HUD box ticked.
     /// </summary>
     public sealed class CpArchive
     {
@@ -50,12 +54,14 @@ namespace EntryPlus.Core
             "libEntryCarPlayDW.so", "EntryCarPlayDW.manifest", "EntryCarPlayDW.xml", "EntryCarPlayDW_ALL_Texts.zip", "EntryCarPlayDW_ALL_Images.zip",
         };
         public static readonly string[] Payload = new[] { ProgramPath, SupervisorPath, UnitPath }.Concat(PluginFiles.Select(f => PluginPath + "/" + f)).ToArray();
-        private static readonly string[] Extras = { "MD5SUMS", "VERSION", "LICENSE-GPL-3.0.txt", "LICENSE-PolyForm-Noncommercial.md", "NOTICE.md" };
+        public const string HudPath = "opt/entry-carplay/entryevo-guidance-forwarder";   // from 0.1.17, optional
+        private static readonly string[] Extras = { "MD5SUMS", "VERSION", "LICENSE-GPL-3.0.txt", "LICENSE-PolyForm-Noncommercial.md", "NOTICE.md", "NOTICE-HUD.md" };
 
         public string FileName { get; private set; } = "";
         public string Top { get; private set; } = "";
         public string Version { get; private set; } = "";
         public Dictionary<string, byte[]> Files { get; } = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        public bool HasHud => Files.ContainsKey(HudPath);
 
         /// <param name="requireArm">false only for the simulated head unit's tests, whose fake receiver is a script.</param>
         public static CpArchive Parse(string fileName, byte[] tar, bool requireArm = true)
@@ -103,7 +109,7 @@ namespace EntryPlus.Core
             }
             foreach (string f in all.Keys)
             {
-                if (!Payload.Contains(f) && !Extras.Contains(f))
+                if (!Payload.Contains(f) && f != HudPath && !Extras.Contains(f))
                 {
                     throw new StepException(L.T("Archivio di CarPlay rifiutato: file inatteso ", "CarPlay archive refused: unexpected file ") + f);
                 }
@@ -121,7 +127,7 @@ namespace EntryPlus.Core
                 }
             }
             Dictionary<string, string> sums = AaArchive.ParseMd5Sums(Encoding.UTF8.GetString(all["MD5SUMS"]));
-            foreach (string f in Payload)
+            foreach (string f in Payload.Concat(all.ContainsKey(HudPath) ? new[] { HudPath } : new string[0]))
             {
                 if (!sums.TryGetValue(f, out string? md5) || md5 != Hash.Md5(all[f]))
                 {
@@ -136,6 +142,11 @@ namespace EntryPlus.Core
             if (requireArm && !AaArchive.IsArm32Elf(all[PluginLib]))
             {
                 throw new StepException(L.T("Archivio di CarPlay rifiutato: il plugin del menu non e' una libreria ARM a 32 bit", "CarPlay archive refused: the menu plugin is not an ARM 32-bit library"));
+            }
+            if (requireArm && all.ContainsKey(HudPath) && !AaArchive.IsArm32Elf(all[HudPath]))
+            {
+                throw new StepException(L.T("Archivio di CarPlay rifiutato: il programma delle frecce HUD non e' un programma ARM a 32 bit",
+                    "CarPlay archive refused: the HUD arrows' program is not an ARM 32-bit program"));
             }
             a.Version = Encoding.UTF8.GetString(all["VERSION"]).Trim();
             if (a.Version.Length == 0 || a.Version.Length > 32 || a.Version.Any(c => !(char.IsLetterOrDigit(c) || c == '.' || c == '-')))
@@ -162,12 +173,14 @@ namespace EntryPlus.Core
         public const string Dir = "/opt/entry-carplay";
         public const string Program = Dir + "/entry_carplay";
         public const string Supervisor = Dir + "/entry-carplay-supervisor";
+        public const string HudProgram = Dir + "/entryevo-guidance-forwarder";   // the HUD arrows (from 0.1.17)
         public const string Mark = Dir + "/.installed-by-entry-carplay";
         public const string VersionFile = Dir + "/VERSION";
         public const string UnitFile = "/etc/systemd/system/entry-carplay.service";
         public const string WantsLink = "/etc/systemd/system/multi-user.target.wants/entry-carplay.service";
         public const string Service = "entry-carplay.service";
         public const string DataDir = "/var/local/data/EntryCarPlay";
+        public const string HudFlag = DataDir + "/hud";   // the supervisor runs the HUD arrows only with it
         public const string RamLogs = "/tmp/entry-carplay";
         public const long MinFreeKb = 4 * 1024;
         public const string Plugins = "/opt/hmi/data/ro/Plugins";
@@ -197,6 +210,7 @@ namespace EntryPlus.Core
         {
             CmdResult r = u.Run("[ -f " + Mark + " ] && echo MARK; [ -f " + Program + " ] && echo PROGRAM; [ -f " + UnitFile + " ] && echo UNIT; "
                 + "[ -L " + WantsLink + " ] && echo LINK; [ -f " + Plugin + "/libEntryCarPlayDW.so ] && echo MENU; [ -f " + DataDir + "/app.disable ] && echo MENUOFF; "
+                + "[ -f " + HudFlag + " ] && [ -x " + HudProgram + " ] && echo HUD; "
                 + "echo \"STATE $(systemctl is-active " + Service + " 2>/dev/null)\"; "
                 + "echo \"OEM $(cat " + DataDir + "/oem 2>/dev/null)\"; echo \"VERSION $(cat " + VersionFile + " 2>/dev/null)\"; true", 30, null, true);
             string t = r.Text.Replace("\r", "");
@@ -207,6 +221,7 @@ namespace EntryPlus.Core
             s.Active = t.Contains("STATE active\n");
             s.Menu = t.Contains("MENU\n");
             s.MenuOff = t.Contains("MENUOFF\n");
+            s.Hud = t.Contains("HUD\n");
             foreach (string line in t.Split('\n'))
             {
                 if (line.StartsWith("OEM ", StringComparison.Ordinal))
@@ -301,12 +316,18 @@ namespace EntryPlus.Core
         /// The files copied with / writable only for the copy (read-only again whatever happened), then read back by md5.
         /// The brand (car icon) and the screen's coding are written by the plugin from iDrive's coding at each start;
         /// until then the brand stays as it was, BMW when there was none. The plugin's crash guard and app.disable of an
-        /// earlier install are taken away: a new install starts it again.
+        /// earlier install are taken away: a new install starts it again. hud: the HUD arrows on (the file hud, the
+        /// supervisor runs their program); off, or an archive without them (before 0.1.17), takes the file away.
         /// </summary>
-        public static void Install(EntryUnit u, CpArchive a)
+        public static void Install(EntryUnit u, CpArchive a, bool hud)
         {
             string s = EntryUnit.Stage;
+            bool withHud = hud && a.HasHud;
             u.Upload(a.Files[CpArchive.ProgramPath], s + "/entry_carplay");
+            if (a.HasHud)
+            {
+                u.Upload(a.Files[CpArchive.HudPath], s + "/entryevo-guidance-forwarder");
+            }
             u.Upload(a.Files[CpArchive.SupervisorPath], s + "/entry-carplay-supervisor");
             u.Upload(a.Files[CpArchive.UnitPath], s + "/entry-carplay.service");
             u.UploadText(a.Version + "\n", s + "/VERSION");
@@ -323,9 +344,10 @@ namespace EntryPlus.Core
                 + "mkdir -p " + DataDir + "; [ -d " + Plugins + " ] || touch " + PluginsCreated + "; "
                 + "mount -o remount,rw / || { echo CP-ERROR remount-rw; exit 1; }; ok=1; "
                 + "mkdir -p " + Dir + " /etc/systemd/system/multi-user.target.wants || ok=0; "
-                + "rm -f " + Program + " " + Supervisor + " " + VersionFile + "; "
+                + "rm -f " + Program + " " + Supervisor + " " + VersionFile + " " + HudProgram + "; "
                 + "cp " + s + "/entry_carplay " + s + "/entry-carplay-supervisor " + s + "/VERSION " + Dir + "/ || ok=0; "
                 + "chmod 755 " + Program + " " + Supervisor + " || ok=0; "
+                + (a.HasHud ? "cp " + s + "/entryevo-guidance-forwarder " + HudProgram + " && chmod 755 " + HudProgram + " || ok=0; " : "")
                 + "cp " + s + "/entry-carplay.service " + UnitFile + " && chmod 644 " + UnitFile + " || ok=0; "
                 + "rm -f " + WantsLink + "; ln -s " + UnitFile + " " + WantsLink + " || ok=0; "
                 + "touch " + Mark + " || ok=0; "
@@ -350,13 +372,18 @@ namespace EntryPlus.Core
                 Log.Write("ATTENZIONE: / non e' tornato in sola lettura; torna in sola lettura al riavvio della testata.");
             }
             CmdResult d = u.Run("mkdir -p " + DataDir + "/state " + DataDir + "/logs && { [ -s " + DataDir + "/oem ] || echo bmw > " + DataDir + "/oem; } && "
-                + "rm -f " + DataDir + "/app.disable " + DataDir + "/app-guard && sync && systemctl daemon-reload; echo CP-DATA-OK", 60);
+                + "rm -f " + DataDir + "/app.disable " + DataDir + "/app-guard && " + (withHud ? "touch " : "rm -f ") + HudFlag
+                + " && sync && systemctl daemon-reload; echo CP-DATA-OK", 60);
             if (!d.Text.Contains("CP-DATA-OK"))
             {
                 throw new StepException(L.T("Dati di CarPlay non scritti: ", "CarPlay data not written: ") + d.All.Trim());
             }
             var check = new List<(string path, string file)> { (Program, CpArchive.ProgramPath), (Supervisor, CpArchive.SupervisorPath), (UnitFile, CpArchive.UnitPath) };
             check.AddRange(CpArchive.PluginFiles.Select(f => (Plugin + "/" + f, CpArchive.PluginPath + "/" + f)));
+            if (a.HasHud)
+            {
+                check.Add((HudProgram, CpArchive.HudPath));
+            }
             foreach ((string path, string file) in check)
             {
                 if (u.Md5(path) != Hash.Md5(a.Files[file]))
@@ -367,6 +394,9 @@ namespace EntryPlus.Core
                 }
             }
             Log.Write("OK: CarPlay " + a.Version + " installato e riletto (md5), con la voce Apple CarPlay nel menu Media: dopo il riavvio parte quando colleghi l'iPhone.");
+            Log.Write(withHud ? "Frecce di navigazione sull'HUD: accese (" + HudFlag + ")."
+                : hud ? "Frecce di navigazione sull'HUD: questa versione di CarPlay non le ha (dalla 0.1.17), restano spente."
+                : "Frecce di navigazione sull'HUD: spente.");
         }
 
         /// <summary>The program's files taken away inside a writable window of their own; the unit's own files are not touched.</summary>

@@ -21,6 +21,7 @@ namespace EntryPlus.UI
         private CheckBox _cPre = null!;
         private CheckBox _cInstAa = null!;     // what the install button puts on the unit: Android Auto, CarPlay or both
         private CheckBox _cInstCp = null!;
+        private CheckBox _cCpHud = null!;      // CarPlay's arrows on the factory HUD (from entry-carplay 0.1.17), off by default
         private ListView _cpList = null!;
         private Label _lCpInstalled = null!;
         private Button _bInstall = null!;
@@ -308,13 +309,14 @@ namespace EntryPlus.UI
             _cpList = ReleaseList();
             _cpList.SelectedIndexChanged += (s, e) => UpdateInstallButton();
             _cInstCp = Theme.Check(L.T("Installa CarPlay", "Install CarPlay"), true);
+            _cCpHud = Theme.Check(L.T("Frecce di navigazione sull'HUD", "Navigation arrows on the HUD"), false);
             _lCpInstalled = Theme.Label("", Theme.Bold);
             _lCpBeta = Theme.Label("", Theme.Small, Theme.Dim);
             _lCpBeta.MaximumSize = new Size(Theme.S(560), 0);
             Control cp = Grid(
                 (Theme.Label(L.T("CARPLAY VIA CAVO (BETA)  ·  deathwalker80/entry-carplay", "CARPLAY OVER THE CABLE (BETA)  ·  deathwalker80/entry-carplay"), Theme.Bold, Theme.Accent), 0),
                 (_lCpInstalled, 0),
-                (_cInstCp, 0),
+                (Row(_cInstCp, _cCpHud), 0),
                 (_lCpBeta, 0),
                 (VersionRow(() => SelectedCpRelease(), "CarPlay"), 0),
                 (_cpList, 100));
@@ -332,6 +334,7 @@ namespace EntryPlus.UI
             cols.Tag = new Columns(aa, cp);
             _cInstAa.CheckedChanged += (s, e) => UpdateInstallButton();
             _cInstCp.CheckedChanged += (s, e) => UpdateInstallButton();
+            _cCpHud.CheckedChanged += (s, e) => UpdateInstallButton();
 
             _lBackup = Theme.Label("", Theme.Small, Theme.Dim);
             Control content = Grid((Row(_cPre), 0), (cols, 100), (_lBackup, 0));
@@ -445,13 +448,21 @@ namespace EntryPlus.UI
                 _cInstCp.Checked = false;
             }
             _cInstCp.Enabled = !wifi;
+            bool hudOk = !wifi && _cInstCp.Checked && SelectedCpRelease() is GhRelease hr && CpHasHud(hr);
+            if (!hudOk && _cCpHud.Checked)
+            {
+                _cCpHud.Checked = false;
+            }
+            _cCpHud.Enabled = hudOk;
             if (_lCpBeta != null && !_lCpBeta.IsDisposed)
             {
                 _lCpBeta.Text = wifi
                     ? L.T("Questa testata ha il Wi-Fi: CarPlay (beta) per ora solo sulle EntryEvo senza Wi-Fi (con il Wi-Fi c'e' il CarPlay di fabbrica, attivabile con l'FSC).",
                         "This head unit has Wi-Fi: CarPlay (beta) for now only on EntryEvo units without Wi-Fi (with Wi-Fi there is the factory CarPlay, enabled with the FSC).")
-                    : L.T("Beta: provato su una EntryEvo BMW da 6.5\" senza Wi-Fi al banco e in una BMW X1 F48; non ancora su una MINI. Marca e schermo letti dalla codifica dell'iDrive.",
-                        "Beta: tried on a 6.5\" BMW EntryEvo without Wi-Fi on a bench and in a BMW X1 F48; not on a MINI yet. Brand and screen read from iDrive's coding.");
+                    : L.T("Beta: provato su una EntryEvo BMW da 6.5\" senza Wi-Fi al banco e in una BMW X1 F48; non ancora su una MINI. Marca e schermo letti dalla codifica dell'iDrive. "
+                            + "Frecce sull'HUD: solo per auto con l'HUD di fabbrica, dalla 0.1.17 (programma di Stratosphere08 e zukica, non commerciale).",
+                        "Beta: tried on a 6.5\" BMW EntryEvo without Wi-Fi on a bench and in a BMW X1 F48; not on a MINI yet. Brand and screen read from iDrive's coding. "
+                            + "HUD arrows: only for cars with the factory HUD, from 0.1.17 (Stratosphere08's and zukica's program, noncommercial).");
             }
             bool aa = _cInstAa.Checked, cp = _cInstCp.Checked;
             string av = SelectedRelease() is GhRelease r ? " " + AaInstaller.TagVersion(r.Tag) : "";
@@ -466,6 +477,12 @@ namespace EntryPlus.UI
         private GhRelease? SelectedRelease()
         {
             return _relList.SelectedItems.Count == 1 ? _relList.SelectedItems[0].Tag as GhRelease : null;
+        }
+
+        /// <summary>The HUD arrows' program is in entry-carplay's archives from 0.1.17.</summary>
+        private static bool CpHasHud(GhRelease r)
+        {
+            return Version.TryParse(AaInstaller.TagVersion(r.Tag).Split('-')[0], out Version? v) && v >= new Version(0, 1, 17);
         }
 
         private GhRelease? SelectedCpRelease()
@@ -574,7 +591,7 @@ namespace EntryPlus.UI
 
         private void DoInstallSelected()
         {
-            bool aa = _cInstAa.Checked, cp = _cInstCp.Checked, icon = _cAaIcon.Checked;
+            bool aa = _cInstAa.Checked, cp = _cInstCp.Checked, icon = _cAaIcon.Checked, hud = _cCpHud.Enabled && _cCpHud.Checked;
             GhRelease? rel = SelectedRelease(), crel = SelectedCpRelease();
             if (!Ready(aa, cp, rel, crel))
             {
@@ -594,7 +611,9 @@ namespace EntryPlus.UI
                     .Append(L.T("   prima: niente Wi-Fi, nessun altro CarPlay, chip Apple che risponde (nulla viene scritto); poi /opt/entry-carplay, servizio entry-carplay\n"
                         + "   e voce Apple CarPlay nel menu Media, rilettura md5; dopo il riavvio controllo che l'iDrive resti su, altrimenti tolgo la voce\n",
                         "   first: no Wi-Fi, no other CarPlay, Apple chip answering (nothing written); then /opt/entry-carplay, the entry-carplay service\n"
-                        + "   and the Apple CarPlay row of the Media menu, md5 read-back; after the reboot I check that iDrive stays up, else I take the row away\n"));
+                        + "   and the Apple CarPlay row of the Media menu, md5 read-back; after the reboot I check that iDrive stays up, else I take the row away\n"))
+                    .Append(hud ? L.T("   frecce di navigazione sull'HUD: accese (solo per auto con l'HUD di fabbrica)\n", "   navigation arrows on the HUD: on (only for cars with the factory HUD)\n")
+                        : L.T("   frecce di navigazione sull'HUD: spente\n", "   navigation arrows on the HUD: off\n"));
             }
             if (!Confirm(L.T("Installo:\n\n", "Install:\n\n") + what + L.T("\nAlla fine ti chiedo se riavviare la testata. Procedo?", "\nAt the end I ask whether to reboot the head unit. Go on?")))
             {
@@ -612,7 +631,7 @@ namespace EntryPlus.UI
                 }
                 if (c != null)
                 {
-                    CarPlayFlow(c);
+                    CarPlayFlow(c, hud);
                 }
                 AskReboot((a != null && c != null ? L.T("Android Auto e CarPlay installati e riletti", "Android Auto and CarPlay installed and read back")
                         : a != null ? L.T("Android Auto installato e riletto", "Android Auto installed and read back") : L.T("CarPlay installato e riletto", "CarPlay installed and read back"))
@@ -626,14 +645,14 @@ namespace EntryPlus.UI
         /// CarPlay's check and installation (nothing is written when the check fails); the next reboot is followed by the
         /// check that iDrive stays up with the new Media row.
         /// </summary>
-        private void CarPlayFlow(CpArchive c)
+        private void CarPlayFlow(CpArchive c, bool hud)
         {
             ReadState();
             AaInstaller.RequireEntryEvo(_status!);
             try
             {
                 CpInstaller.Check(_unit!, c, _status!.FreeKb, _status.HasWlan);
-                CpInstaller.Install(_unit!, c);
+                CpInstaller.Install(_unit!, c, hud);
                 _cpJustInstalled = true;
             }
             finally
@@ -1170,9 +1189,10 @@ namespace EntryPlus.UI
             {
                 return;
             }
+            bool hud = _cpStatus.Hud;   // the HUD arrows as they are on the unit
             RunTask(L.T("Aggiornamento di CarPlay a ", "Update of CarPlay to ") + v, () =>
             {
-                CarPlayFlow(CpInstaller.DownloadRelease(target));
+                CarPlayFlow(CpInstaller.DownloadRelease(target), hud);
                 AskReboot(L.T("CarPlay aggiornato e riletto: tutti i file OK.\n\nRiavvio adesso la testata?", "CarPlay updated and read back: all files OK.\n\nReboot the head unit now?"));
             });
         }

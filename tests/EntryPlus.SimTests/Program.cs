@@ -253,7 +253,11 @@ internal static class Program
         Check(real.Version == "0.1.15" && real.Files.Count == 8 && AaArchive.IsArm32Elf(real.Files[CpArchive.ProgramPath])
             && AaArchive.IsArm32Elf(real.Files[CpArchive.PluginLib]), "release 0.1.15 parsed: eight files, ARM receiver and plugin");
         string ect = "/home/claude/entry-carplay-test/src/EntryCarPlayTest/Assets/";
-        Check(Hash.Md5(real.Files[CpArchive.ProgramPath]) == Hash.Md5(File.ReadAllBytes(ect + "entry_carplay"))
+        if (!Directory.Exists(ect))
+        {
+            Console.WriteLine("SKIP: Entry CarPlay Test's sources are not on this PC (" + ect + "): its eight files not compared");
+        }
+        else Check(Hash.Md5(real.Files[CpArchive.ProgramPath]) == Hash.Md5(File.ReadAllBytes(ect + "entry_carplay"))
             && Hash.Md5(real.Files[CpArchive.SupervisorPath]) == Hash.Md5(File.ReadAllBytes(ect + "entry-carplay-supervisor"))
             && Hash.Md5(real.Files[CpArchive.UnitPath]) == Hash.Md5(File.ReadAllBytes(ect + "entry-carplay.service"))
             && CpArchive.PluginFiles.All(f => Hash.Md5(real.Files[CpArchive.PluginPath + "/" + f]) == Hash.Md5(File.ReadAllBytes(ect + "cp-menu/" + f))),
@@ -289,7 +293,7 @@ internal static class Program
         Check(!Sim("calls.log").Contains("remount") && Sim("calls.log").Contains("--stop-after acp --acp-bus 0 --acp-addr 0x10"),
             "check (Plugins/EntryCarPlay with our mark: an early Entry CarPlay Test): only the chip read, nothing written");
         Expect<StepException>(() => CpInstaller.Check(u, ca, 1000, false), "4 MB", "too little space refused");
-        CpInstaller.Install(u, ca);
+        CpInstaller.Install(u, ca, false);
         u.CleanStage();
         string pd = J + "/opt/hmi/data/ro/Plugins/EntryCarPlayDW/";
         Check(File.Exists(J + "/opt/entry-carplay/entry_carplay") && File.Exists(J + "/opt/entry-carplay/entry-carplay-supervisor")
@@ -303,7 +307,7 @@ internal static class Program
         Check(Sim("calls.log").Contains("remount,rw") && Sim("rootstate").Trim() == "ro", "/ writable only for the copy");
         File.WriteAllText(J + "/var/local/data/EntryCarPlay/oem", "mini\n");
         File.WriteAllText(J + "/var/local/data/EntryCarPlay/app.disable", "");
-        CpInstaller.Install(u, ca);
+        CpInstaller.Install(u, ca, false);
         u.CleanStage();
         Check(File.ReadAllText(J + "/var/local/data/EntryCarPlay/oem").Trim() == "mini" && !File.Exists(J + "/var/local/data/EntryCarPlay/app.disable"),
             "installed again: the brand the plugin read (MINI) kept, the plugin's guard off file taken away");
@@ -328,7 +332,7 @@ internal static class Program
         }
         Check(!up && !Directory.Exists(pd) && File.Exists(J + "/opt/entry-carplay/entry_carplay") && File.ReadAllText("/tmp/fake_hsfz_seen.txt").Contains("ok 11 01")
             && Sim("rootstate").Trim() == "ro", "iDrive not up within 2 min: the Media row taken away, CarPlay kept, the unit rebooted, / read-only");
-        CpInstaller.Install(u, ca);
+        CpInstaller.Install(u, ca, false);
         u.CleanStage();
         CpInstaller.Remove(u);
         Check(!Directory.Exists(J + "/opt/entry-carplay") && !File.Exists(J + "/etc/systemd/system/entry-carplay.service")
@@ -336,14 +340,58 @@ internal static class Program
             && !Directory.Exists(pd) && Sim("rootstate").Trim() == "ro", "removed with its Media row, / read-only");
         Check(!CpInstaller.ReadStatus(u).Installed && !CpInstaller.ReadStatus(u).Partly && !CpInstaller.ReadStatus(u).Menu, "status after removal: not installed");
 
+        Console.WriteLine("== 13b CarPlay 0.1.17: the HUD arrows' program in the archive, off by default, on with the box");
+        byte[] hudTar = File.ReadAllBytes("/home/claude/rel-0.1.17/entry-carplay-0.1.17-armhf.tar");
+        CpArchive r17 = CpArchive.Parse("entry-carplay-0.1.17-armhf.tar", hudTar);
+        Check(r17.Version == "0.1.17" && r17.Files.Count == 9 && r17.HasHud && AaArchive.IsArm32Elf(r17.Files[CpArchive.HudPath]) && !real.HasHud,
+            "release 0.1.17 parsed: nine files, the HUD arrows' program ARM; 0.1.15 has none");
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(hudTar, (n, d) => n.EndsWith("/entryevo-guidance-forwarder") ? d.Concat(new byte[] { 0x20 }).ToArray() : null)), "MD5", "tampered HUD program refused");
+        byte[] fakeHud = Encoding.UTF8.GetBytes("#!/bin/sh\nexit 0\n");
+        string md5Hud = Hash.Md5(r17.Files[CpArchive.HudPath]), md5Rx17 = Hash.Md5(r17.Files[CpArchive.ProgramPath]);
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(hudTar, (n, d) => n.EndsWith("/entryevo-guidance-forwarder") ? fakeHud
+            : n.EndsWith("/MD5SUMS") ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(d).Replace(md5Hud, Hash.Md5(fakeHud))) : null)), "HUD", "a HUD program that is not an ARM program refused");
+        Expect<StepException>(() => CpArchive.Parse("x.tar", Rewrite(hudTar, (n, d) => null, "entry-carplay-0.1.17/opt/entry-carplay/other-forwarder")), "inatteso", "another program next to it refused");
+        CpArchive c17 = CpArchive.Parse("sim17.tar", Rewrite(hudTar, (n, d) => n.EndsWith("/entry_carplay") ? fakeRx : n.EndsWith("/entryevo-guidance-forwarder") ? fakeHud
+            : n.EndsWith("/MD5SUMS") ? Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(d).Replace(md5Rx17, Hash.Md5(fakeRx)).Replace(md5Hud, Hash.Md5(fakeHud))) : null), false);
+        string hudProg = J + "/opt/entry-carplay/entryevo-guidance-forwarder", hudFlag = J + "/var/local/data/EntryCarPlay/hud";
+        CpInstaller.Check(u, c17, free, false);
+        CpInstaller.Install(u, c17, false);
+        u.CleanStage();
+        cs = CpInstaller.ReadStatus(u);
+        Check(File.Exists(hudProg) && Hash.Md5(File.ReadAllBytes(hudProg)) == Hash.Md5(fakeHud) && !File.Exists(hudFlag) && cs.Installed && !cs.Hud
+            && !cs.Summary().Contains("HUD") && Sim("rootstate").Trim() == "ro", "0.1.17 with the box off: the HUD program installed, not turned on: " + cs.Summary());
+        CpInstaller.Install(u, c17, true);
+        u.CleanStage();
+        cs = CpInstaller.ReadStatus(u);
+        Check(File.Exists(hudFlag) && cs.Hud && cs.Summary().Contains("frecce HUD"), "0.1.17 with the box on: the file hud written: " + cs.Summary());
+        CpInstaller.Install(u, c17, false);
+        u.CleanStage();
+        Check(!File.Exists(hudFlag) && !CpInstaller.ReadStatus(u).Hud, "installed again with the box off: the file hud taken away");
+        CpInstaller.Install(u, c17, true);
+        u.CleanStage();
+        CpInstaller.Install(u, ca, true);
+        u.CleanStage();
+        cs = CpInstaller.ReadStatus(u);
+        Check(!File.Exists(hudProg) && !File.Exists(hudFlag) && cs.Installed && !cs.Hud && cs.Version == "0.1.15",
+            "0.1.15 (no HUD program) over 0.1.17 with the box on: the HUD program and the file hud taken away");
+        CpInstaller.Install(u, c17, true);
+        u.CleanStage();
+        CpInstaller.Remove(u);
+        Check(!File.Exists(hudProg) && !File.Exists(hudFlag) && !Directory.Exists(J + "/opt/entry-carplay") && !CpInstaller.ReadStatus(u).Partly,
+            "removed: the HUD program and the file hud gone with the rest");
+
         Console.WriteLine("== 14 DeathWalkeR's colour Android Auto icon in the Media menu");
         var v100 = Rel("v1.0.0", false, "789ff7b1cfdafc2ad8d1a0705bb5d33717774b706aba948ec1bb147a948559fa", "");
         v100.Assets[0].Size = 1044480;
         AaArchive a100 = AaInstaller.DownloadRelease(v100);
         AaArchive p100 = AaIcon.Apply(a100);
         byte[] ours = p100.Files[AaIcon.ImagesPath];
-        byte[] py = File.ReadAllBytes("/home/claude/aa-icon-work/EntryAad_ALL_Images-aa-icon-colour.zip");
-        Check(SameZip(ours, py), "images zip as make_db.py writes it, the same members and bytes as the reference made with Python");
+        string pyRef = "/home/claude/aa-icon-work/EntryAad_ALL_Images-aa-icon-colour.zip";
+        if (!File.Exists(pyRef))
+        {
+            Console.WriteLine("SKIP: the reference zip made with Python is not on this PC (" + pyRef + "): images zip not compared");
+        }
+        else Check(SameZip(ours, File.ReadAllBytes(pyRef)), "images zip as make_db.py writes it, the same members and bytes as the reference made with Python");
         Check(p100.Files.Where(f => f.Key != AaIcon.ImagesPath).All(f => a100.Files[f.Key].SequenceEqual(f.Value)) && p100.Files.Count == a100.Files.Count,
             "every other file of the release unchanged");
         Check(AaIcon.Apply(a4) == a4 || a4.Files.ContainsKey(AaIcon.ImagesPath), "an archive without the images (or other sizes) is left as it is");
